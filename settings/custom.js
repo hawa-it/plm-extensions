@@ -174,6 +174,13 @@ exports.applications = {
                     masterData         : { green : 95,  yellow : 80 },                      // Requirements with all completenessFields filled in
                     changePressure     : { green : 5,   yellow : 15, lowerIsBetter : true } // Requirements with a pending change
                 },
+                priorityOrder      : [ ],       // Values of REQUIREMENT_PRIORITY in display order (highest first); other values follow alphabetically
+                chapterChartLimit  : 12,        // Chapters shown in "Progress by Chapter" (most remaining work first), the rest is summed up
+                ownerFields        : [          // One "Progress by ..." chart each, only if the field is in the BOM view and holds values
+                    { key : 'group',        label : 'Group'         },
+                    { key : 'businessUnit', label : 'Business Unit' }
+                ],
+                validationAgeDays  : [ 30, 90 ], // Limits of chart "Age of Latest Validation": up to 30 days green, up to 90 yellow, beyond red
                 validationPassed   : [ 'Success', 'Conditional Success' ], // Results counting as passed; with validationFailed these are the conclusive ones ("Pending" is not)
                 completenessFields : [ // Fields every requirement should carry, as keys of fieldIds
                     { key : 'level',       label : 'REQ Level'   },

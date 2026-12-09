@@ -1099,9 +1099,35 @@ function renderDashboard() {
     const elemCharts = $('<div></div>').appendTo(elemContent)
         .addClass('dashboard-charts');
 
+    // Where the requirements stand on the way to released and validated: one bar, in the order of the process
+    const pipelineGroups = getDashboardPipelineGroups(parts);
+
+    insertDashboardBarChart(elemCharts, 'dashboard-chart-pipeline', 'Release Pipeline', 'Stage', '',
+        pipelineGroups, pipelineGroups.map(function(group) { return group.color; }));
+
+    // The same four steps (see getDashboardProgressSeries) in every stacked chart, so the colors always mean the same.
     // Known levels first, in hierarchy order (same ranking as the save-time check)
-    insertDashboardBarChart(elemCharts, 'dashboard-chart-level', 'Requirements by REQ Level', 'REQ Level', fieldIds.level,
-        getDashboardGroups(parts, fieldIds.level, Object.keys(config.wsMain.reqLevelRank || {})));
+    insertDashboardStackedChart(elemCharts, 'dashboard-chart-level', 'Progress by REQ Level', 'REQ Level', parts,
+        getDashboardFieldCategories(parts, fieldIds.level, Object.keys(config.wsMain.reqLevelRank || {}), '(no REQ Level)'));
+
+    if(hasDashboardField(fieldIds.chapter)) {
+        insertDashboardStackedChart(elemCharts, 'dashboard-chart-chapter', 'Progress by Chapter', 'Chapter', parts,
+            getDashboardChapterCategories(parts, config.dashboard.chapterChartLimit || 12));
+    }
+
+    if(hasDashboardField(fieldIds.priority)) {
+        insertDashboardStackedChart(elemCharts, 'dashboard-chart-priority', 'Progress by Priority', 'Priority', parts,
+            getDashboardFieldCategories(parts, fieldIds.priority, config.dashboard.priorityOrder || [], '(no priority)'));
+    }
+
+    // Who owns the open work - only for fields in the BOM view that actually hold values
+    for(let owner of (config.dashboard.ownerFields || [])) {
+        const ownerFieldId = fieldIds[owner.key];
+        if(hasDashboardField(ownerFieldId) && parts.some(function(part) { return !isBlank(part.details[ownerFieldId]); })) {
+            insertDashboardStackedChart(elemCharts, 'dashboard-chart-owner-' + owner.key, 'Progress by ' + owner.label, owner.label, parts,
+                getDashboardFieldCategories(parts, ownerFieldId, [], '(not assigned)'));
+        }
+    }
 
     // LATEST_VALIDATION_RESULT is only written when a validation process gets closed (see
     // config.dashboard), so validations still running are not reflected - said in the title.
@@ -1110,14 +1136,10 @@ function renderDashboard() {
     insertDashboardBarChart(elemCharts, 'dashboard-chart-validation', 'Latest Validation Result (closed validations only)', 'Validation', fieldIds.validation,
         validationGroups, validationGroups.map(function(group) { return getValidationColor(group.value); }));
 
-    insertDashboardChapterChart(elemCharts, parts, validationGroups);
-
-    insertDashboardBarChart(elemCharts, 'dashboard-chart-category', 'Requirements by REQ Category', 'REQ Category', fieldIds.category,
-        getDashboardGroups(parts, fieldIds.category, config.dashboard.categoryOrder || []));
-
     if(hasDashboardField(fieldIds.validationDate)) {
+        const ageGroups = getDashboardAgeGroups(parts, fieldIds.validationDate);
         insertDashboardBarChart(elemCharts, 'dashboard-chart-validation-age', 'Age of Latest Validation', 'Validation age', '',
-            getDashboardAgeGroups(parts, fieldIds.validationDate));
+            ageGroups, ageGroups.map(function(group) { return group.color; }));
     }
 
     // Assessment picklists (Priority, Risk, Difficulty) - one chart per field configured and
@@ -1131,16 +1153,199 @@ function renderDashboard() {
 
 }
 
+// Stage of the release process of each row, one stage per row (archived ones are not part of it).
+// In revision means a released row with a pending change, it counts as released here.
+function getDashboardPipelineGroups(parts) {
+
+    const test   = getDashboardPredicates();
+    const states = config.dashboard.approvalStates;
+    const style  = getComputedStyle(document.body);
+    const color  = function(name, fallback) { return style.getPropertyValue(name).trim() || fallback; };
+
+    const stageOf = function(part) {
+        if(test.isArchived(part)) return '';
+        if(test.isDone(part)) return 'released';
+        const state = getDashboardApprovalState(part);
+        if(states.review.includes(state))      return 'review';
+        if(states.preparation.includes(state)) return 'preparation';
+        return 'open';
+    };
+
+    return [
+        { key : 'open',        label : 'Open (no approval yet)', color : color('--color-surface-level-4', '#888') },
+        { key : 'preparation', label : 'In Preparation',        color : color('--color-blue-500', '#2a6') },
+        { key : 'review',      label : 'In Review',             color : color('--color-status-yellow', '#ec0') },
+        { key : 'released',    label : 'Released',              color : color('--color-status-green', '#2a2') }
+    ].map(function(stage) {
+        const filter = function(part) { return stageOf(part) === stage.key; };
+        return { label : stage.label, color : stage.color, filter : filter, count : parts.filter(filter).length };
+    });
+
+}
+
+// Work state of a row in four exclusive steps, which every stacked chart uses:
+//   open       not released yet
+//   released   released, but without a conclusive validation result
+//   validated  released and validated successfully
+//   failed     latest validation failed ("Not Fulfilled")
+// Archived rows have none ('') and are left out of these charts.
+function getDashboardProgressState(part) {
+
+    const test = getDashboardPredicates();
+
+    if(test.isArchived(part)) return '';
+    if(test.isFailed(part))   return 'failed';
+    if(!test.isDone(part))    return 'open';
+
+    return test.isPassed(part) ? 'validated' : 'released';
+
+}
+function getDashboardProgressSeries() {
+
+    const style = getComputedStyle(document.body);
+    const color = function(name, fallback) { return style.getPropertyValue(name).trim() || fallback; };
+
+    return [
+        { key : 'open',      label : 'Open',                  color : color('--color-blue-500', '#27c')     },
+        { key : 'released',  label : 'Released, Not Validated', color : color('--color-status-yellow', '#ec0') },
+        { key : 'validated', label : 'Validated',             color : color('--color-status-green', '#2a2')  },
+        { key : 'failed',    label : 'Not Fulfilled',         color : color('--color-status-red', '#d33')    }
+    ];
+
+}
+// Categories of a stacked chart from the values of one field (see getDashboardGroups): given
+// values first, then any other value, then empty ones.
+function getDashboardFieldCategories(parts, fieldId, order, emptyLabel) {
+
+    return getDashboardGroups(parts, fieldId, order, emptyLabel).map(function(group) {
+        return {
+            label : group.label,
+            match : function(part) { return (group.value === '') ? isBlank(part.details[fieldId]) : (part.details[fieldId] === group.value); }
+        };
+    });
+
+}
+// One category per chapter, those with the most work still to do first. Large specifications
+// have many chapters, so only the first limit are shown and the rest is summed up - the chart
+// stays readable and the remaining work is not lost.
+function getDashboardChapterCategories(parts, limit) {
+
+    const fieldId    = config.dashboard.fieldIds.chapter;
+    const categories = getDashboardFieldCategories(parts, fieldId, [], '(no chapter)');
+
+    const remaining = function(category) {
+        return parts.filter(function(part) {
+            const state = getDashboardProgressState(part);
+            return category.match(part) && (state !== '') && (state !== 'validated');
+        }).length;
+    };
+
+    categories.forEach(function(category) { category.remaining = remaining(category); });
+    categories.sort(function(a, b) { return (b.remaining - a.remaining) || a.label.localeCompare(b.label); });
+
+    if(categories.length <= limit) return categories;
+
+    const shown = categories.slice(0, limit);
+    const rest  = categories.slice(limit);
+
+    shown.push({
+        label : '(' + rest.length + ' other chapters)',
+        match : function(part) { return rest.some(function(category) { return category.match(part); }); }
+    });
+
+    return shown;
+
+}
+// Stacked horizontal bars: one bar per category, split into the four work states. A click on a
+// segment filters the Navigator to exactly those rows. Categories without rows are left out.
+function insertDashboardStackedChart(elemParent, id, title, fieldLabel, parts, categories) {
+
+    const series = getDashboardProgressSeries();
+    const counts = categories.map(function(category) {
+        return series.map(function(entry) {
+            return parts.filter(function(part) { return category.match(part) && (getDashboardProgressState(part) === entry.key); }).length;
+        });
+    });
+    const shown  = categories.map(function(category, index) { return index; }).filter(function(index) {
+        return counts[index].some(function(count) { return count > 0; });
+    });
+
+    if(shown.length === 0) return;
+
+    const elemCanvas = insertDashboardChartBox(elemParent, id, title, 90 + (shown.length * 32));
+
+    loadChartLibrary(function() {
+
+        if(!isBlank(dashboardCharts[id])) dashboardCharts[id].destroy();
+
+        const style     = getComputedStyle(document.body);
+        const colorFont = style.getPropertyValue('--color-font').trim();
+        const colorGrid = style.getPropertyValue('--color-surface-level-4').trim();
+
+        dashboardCharts[id] = new Chart(elemCanvas.get(0), {
+            type : 'bar',
+            data : {
+                labels   : shown.map(function(index) { return categories[index].label; }),
+                datasets : series.map(function(entry, indexSeries) {
+                    return {
+                        label           : entry.label,
+                        data            : shown.map(function(index) { return counts[index][indexSeries]; }),
+                        backgroundColor : entry.color
+                    };
+                })
+            },
+            options : {
+                indexAxis           : 'y',
+                maintainAspectRatio : false,
+                animation           : false,
+                plugins             : { legend : { position : 'bottom', labels : { color : colorFont } } },
+                onHover             : function(e, elements) {
+                    e.native.target.style.cursor = (elements.length > 0) ? 'pointer' : 'default';
+                },
+                onClick             : function(e, elements) {
+                    if(elements.length === 0) return;
+                    const category = categories[shown[elements[0].index]];
+                    const entry    = series[elements[0].datasetIndex];
+                    applyDashboardFilter(fieldLabel + ': ' + category.label + ' - ' + entry.label, function(part) {
+                        return category.match(part) && (getDashboardProgressState(part) === entry.key);
+                    });
+                },
+                scales              : {
+                    x : { stacked : true, beginAtZero : true, ticks : { precision : 0, color : colorFont }, grid : { color : colorGrid } },
+                    y : { stacked : true, ticks : { color : colorFont }, grid : { display : false } }
+                }
+            }
+        });
+
+    });
+
+}
+
 // Groups rows by the age of a date field, in days. Each group carries its own filter, as
-// age ranges cannot be matched by value equality like the other charts.
+// age ranges cannot be matched by value equality like the other charts. The limits come from
+// config.dashboard.validationAgeDays (default 30 and 90): up to the first limit is fine,
+// beyond the last one is outdated.
 function getDashboardAgeGroups(parts, fieldId) {
 
     const now    = new Date();
-    const ranges = [
-        { label : 'Up to 30 days' , min : 0  , max : 30       },
-        { label : '31 to 90 days' , min : 31 , max : 90       },
-        { label : 'Over 90 days'  , min : 91 , max : Infinity }
-    ];
+    const limits = (config.dashboard.validationAgeDays || [ 30, 90 ]).slice().sort(function(a, b) { return a - b; });
+    const style  = getComputedStyle(document.body);
+    const color  = function(name, fallback) { return style.getPropertyValue(name).trim() || fallback; };
+    const colors = [ color('--color-status-green', '#2a2'), color('--color-status-yellow', '#ec0'), color('--color-status-red', '#d33') ];
+
+    let ranges = [];
+
+    limits.forEach(function(limit, index) {
+        const min = (index === 0) ? 0 : (limits[index - 1] + 1);
+        ranges.push({ label : (index === 0) ? ('Up to ' + limit + ' days') : (min + ' to ' + limit + ' days'), min : min, max : limit });
+    });
+
+    ranges.push({ label : 'Over ' + limits[limits.length - 1] + ' days', min : limits[limits.length - 1] + 1, max : Infinity });
+
+    // Fresh is green, the last range red, anything between yellow
+    ranges.forEach(function(range, index) {
+        range.color = (index === 0) ? colors[0] : ((index === ranges.length - 1) ? colors[2] : colors[1]);
+    });
 
     const getAge = function(part) {
         const date = new Date(part.details[fieldId]);
@@ -1148,10 +1353,10 @@ function getDashboardAgeGroups(parts, fieldId) {
     };
 
     let groups = ranges.map(function(range) {
-        return { label : range.label, filter : function(part) { const age = getAge(part); return (age !== null) && (age >= range.min) && (age <= range.max); } };
+        return { label : range.label, color : range.color, filter : function(part) { const age = getAge(part); return (age !== null) && (age >= range.min) && (age <= range.max); } };
     });
 
-    groups.push({ label : '(no date)', filter : function(part) { return getAge(part) === null; } });
+    groups.push({ label : '(no date)', color : color('--color-surface-level-4', '#888'), filter : function(part) { return getAge(part) === null; } });
 
     groups.forEach(function(group) { group.count = parts.filter(group.filter).length; });
 
@@ -1183,122 +1388,6 @@ function getValidationColor(value) {
     const names = { 'Success' : '--color-status-green', 'Conditional Success' : '--color-status-yellow', 'Failed' : '--color-status-red', '' : '--color-surface-level-4' };
 
     return style.getPropertyValue(names[value] || '--color-blue-500').trim();
-
-}
-
-// Validation progress per chapter (first level of the structure). The process description
-// names this gap explicitly: there is no overview for project managers (5.8) and results do
-// not cascade up the structure automatically (5.9). Shown as one doughnut with a chapter
-// selector rather than one bar per chapter, which became an endless list in large structures:
-// all chapters combined by default, a single chapter on selection.
-function insertDashboardChapterChart(elemParent, parts, validationGroups) {
-
-    const fieldId   = config.dashboard.fieldIds.validation;
-    const inScope   = new Set(parts);
-    let   chapters  = [];
-    let   chapterOf = new Map();
-    let   current   = null;
-
-    // Rows come in tree order, so every row belongs to the last first-level row before it
-    for(let part of dashboardData.parts) {
-        if(part.level === 1) {
-            current = { part : part, counts : validationGroups.map(function() { return 0; }) };
-            chapters.push(current);
-        }
-        if(current !== null) chapterOf.set(part, current);
-    }
-
-    for(let part of parts) {
-        const chapter = chapterOf.get(part);
-        const value   = part.details[fieldId];
-        const index   = validationGroups.findIndex(function(group) { return isBlank(value) ? (group.value === '') : (group.value === value); });
-        if(!isBlank(chapter) && (index >= 0)) chapter.counts[index]++;
-    }
-
-    chapters = chapters.filter(function(chapter) { return chapter.counts.some(function(count) { return count > 0; }); });
-
-    if(chapters.length === 0) return;
-
-    // The revision suffix of the descriptor ("[REV:w]") only adds noise to the chapter names
-    const labels = chapters.map(function(chapter) {
-        const details = chapter.part.details;
-        const label   = [ details.ID, details.TITLE ].filter(function(value) { return !isBlank(value); }).join(' - ') || chapter.part.title || '';
-        return label.replace(/\s*\[REV:[^\]]*\]\s*$/, '');
-    });
-
-    const id         = 'dashboard-chart-chapters';
-    const elemCanvas = insertDashboardChartBox(elemParent, id, 'Validation Progress per Chapter', 300);
-    const elemSelect = $('<select></select>')
-        .addClass('button')
-        .addClass('dashboard-chart-select')
-        .insertBefore(elemCanvas.parent())
-        .append($('<option></option>').attr('value', '-1').html('All chapters (' + chapters.length + ')'));
-
-    labels.forEach(function(label, index) {
-        elemSelect.append($('<option></option>').attr('value', index).html(label));
-    });
-
-    const getSelected = function() { return Number(elemSelect.val()); };
-    const getCounts   = function() {
-        const selected = getSelected();
-        return validationGroups.map(function(group, indexGroup) {
-            return chapters.reduce(function(sum, chapter, indexChapter) {
-                return ((selected < 0) || (selected === indexChapter)) ? sum + chapter.counts[indexGroup] : sum;
-            }, 0);
-        });
-    };
-    const getLabels   = function(counts) {
-        return validationGroups.map(function(group, index) { return group.label + ' (' + counts[index] + ')'; });
-    };
-
-    loadChartLibrary(function() {
-
-        if(!isBlank(dashboardCharts[id])) dashboardCharts[id].destroy();
-
-        const colorFont = getComputedStyle(document.body).getPropertyValue('--color-font').trim();
-        const counts    = getCounts();
-
-        dashboardCharts[id] = new Chart(elemCanvas.get(0), {
-            type : 'doughnut',
-            data : {
-                labels   : getLabels(counts),
-                datasets : [{
-                    data            : counts,
-                    backgroundColor : validationGroups.map(function(group) { return getValidationColor(group.value); }),
-                    borderWidth     : 0
-                }]
-            },
-            options : {
-                maintainAspectRatio : false,
-                animation           : false,
-                plugins             : { legend : { position : 'right', labels : { color : colorFont } } },
-                onHover             : function(e, elements) {
-                    e.native.target.style.cursor = (elements.length > 0) ? 'pointer' : 'default';
-                },
-                onClick             : function(e, elements) {
-                    if(elements.length === 0) return;
-                    const selected = getSelected();
-                    const group    = validationGroups[elements[0].index];
-                    const prefix   = (selected < 0) ? 'All chapters' : labels[selected];
-                    applyDashboardFilter(prefix + ': ' + group.label, function(part) {
-                        const value = part.details[fieldId];
-                        if(!inScope.has(part)) return false;
-                        if((selected >= 0) && (chapterOf.get(part) !== chapters[selected])) return false;
-                        return (group.value === '') ? isBlank(value) : (value === group.value);
-                    });
-                }
-            }
-        });
-
-        elemSelect.on('change', function() {
-            const chart  = dashboardCharts[id];
-            const counts = getCounts();
-            chart.data.labels           = getLabels(counts);
-            chart.data.datasets[0].data = counts;
-            chart.update();
-        });
-
-    });
 
 }
 
