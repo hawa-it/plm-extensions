@@ -3,6 +3,7 @@ $(document).ready(function() {
          if(theme.toLowerCase() ===  'dark' ) { $('body').addClass( 'dark-theme' ); theme =  'dark' ; }
     else if(theme.toLowerCase() === 'black' ) { $('body').addClass('black-theme' ); theme = 'black' ; }
     else if(theme.toLowerCase() === 'fusion') { $('body').addClass('fusion-theme'); theme = 'fusion'; }
+    else if(theme.toLowerCase() ===   'blue') { $('body').addClass('blue-theme'  ); theme = 'blue';   }
     else                                      { $('body').addClass('light-theme' ); theme = 'light' ; }
 
     updateLinks();
@@ -15,15 +16,6 @@ $(document).ready(function() {
         window.open('https://' + tenant + '.autodeskplm360.net');
     });
 
-    $('#chrome').click(function() {
-        let href = document.location.href.split('?');
-        let base = href[0] += 'docs/chrome-extension';
-
-        if(href.length > 1) base += '?' + href[1];
-        
-        window.open(base);
-    }); 
-
     $('#chrome-download').click(function() {
         downloadChromeExtensionInstaller();
     });
@@ -34,6 +26,7 @@ $(document).ready(function() {
         $('body').removeClass('black-theme');
         $('body').removeClass('light-theme');
         $('body').removeClass('fusion-theme');
+        $('body').removeClass('blue-theme');
         $('body').addClass($(this).val() + '-theme');
 
         theme = $(this).val();
@@ -53,56 +46,14 @@ $(document).ready(function() {
 
     });
 
-    $('#monitoring-docs').click(function() {
-
-        let href = document.location.href.split('?');
-        let base = href[0] += 'docs/monitoring';
-
-        if(href.length > 1) base += '?' + href[1];
-        
-        window.open(base);
-        
-    });  
-         
-    $('#monitoring-open').click(function() {
-
-        let href = document.location.href.split('?');
-        let base = href[0] += 'monitoring';
-
-        if(href.length > 1) base += '?' + href[1];
-        
-        window.open(base);
-        
-    });        
-
-    $('#studio').click(function() {
-
-        let href = document.location.href.split('?');
-        let base = href[0] += 'studio';
-
-        if(href.length > 1) base += '?' + href[1];
-        
-        window.open(base);
-        
-    });    
-
-    $('#troubleshooting').click(function() {
-        let href = document.location.href.split('?');
-        let base = href[0] += 'troubleshooting';
-
-        if(href.length > 1) base += '?' + href[1];
-        
-        window.open(base);
-    });
-
-    $('#docs').click(function() {
-        let href = document.location.href.split('?');
-        let base = href[0] += 'docs';
-
-        if(href.length > 1) base += '?' + href[1];
-        
-        window.open(base);
-    });
+    $('#chrome'         ).click(function() { openSelectedLink('docs/chrome-extension'); });  
+    $('#monitoring-docs').click(function() { openSelectedLink('docs/monitoring'      ); });  
+    $('#monitoring-open').click(function() { openSelectedLink('monitoring'           ); });  
+    $('#bomcache-docs'  ).click(function() { openSelectedLink('docs/bom-cache'       ); });
+    $('#studio'         ).click(function() { openSelectedLink('studio'               ); });
+    $('#troubleshooting').click(function() { openSelectedLink('troubleshooting'      ); });
+    $('#docs'           ).click(function() { openSelectedLink('docs'                 ); });
+    $('#start'          ).click(function() { openSelectedLink('start'                ); });
 
     $('#toggle').click(function() {
         $(this).toggleClass('icon-chevron-left').toggleClass('icon-chevron-right');
@@ -112,18 +63,6 @@ $(document).ready(function() {
     $('#layout').click(function() {
         $(this).toggleClass('icon-tiles').toggleClass('icon-tiles-list');
         $('body').toggleClass('layout-tiles-list');
-    });    
-
-    $('#start').click(function() {
-        let href = document.location.href.split('?');
-        let base = href[0].split('/landing')[0];
-
-        if(!base.endsWith('/')) base += '/';
-
-        let url  = base += 'start?theme=' + $('#theme-selector').val();
-
-        document.location.href = url;
-
     });    
 
     $('.tile').addClass('min');
@@ -315,6 +254,20 @@ function updateLinks() {
     $('.url').each(function() {
         $(this).html(location[0]);
     });
+
+}
+
+
+function openSelectedLink(link) {
+
+    let url = location.origin;
+
+    if(link.indexOf('/') !== 0) url += '/';
+    
+    url += link;
+    url += '?theme=' + $('#theme-selector').val();
+
+    window.open(url);
 
 }
 

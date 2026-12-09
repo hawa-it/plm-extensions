@@ -4,14 +4,22 @@ $(document).ready(function() {
     setUIEvents();
     setAddinEvents();
 
+    let summaryContents = config.item.tabs;
+        
+    for(let content of summaryContents) {
+        if(content.type === 'bom') {
+            content.params.onClickItem     = function(elemClicked) { selectBOMItem(elemClicked); };
+            content.params.afterCompletion = function(id) { genAddinPLMBOMActions(id); }
+        }
+    }
+
     insertItemSummary(urlParameters.link, {
         id              : 'item',
         bookmark        : true,
         openInPLM       : true,
         reload          : true,
         summaryLayout   : 'tabs',
-        summaryContents : config.item.tabs
-
+        summaryContents : summaryContents
     });    
 
 });
@@ -22,9 +30,9 @@ function setUIEvents() {}
 // Add button to BOM toolbar for isolation of selected item
 function insertBOMDone() {
 
-    if(host.toLowerCase() === 'inventor') {
+    if(isCadHost()) {
 
-    let elemToolbar = $('#item-bom-controls');
+        let elemToolbar = $('#item-bom-controls');
 
         $('<div></div>').prependTo(elemToolbar)
             .addClass('button')
@@ -44,7 +52,7 @@ function insertBOMDone() {
 // Upon item selection in BOM, select / isolate components in Inventor
 function selectBOMItem(elemClicked) {
 
-    if(host.toLowerCase() === 'inventor') {
+    if(isCadHost()) {
 
         let isolate = $('#item-bom-isolate-toggle').hasClass('main');
 
@@ -59,7 +67,7 @@ function selectBOMItem(elemClicked) {
 // Highlight item based on CAD/PDM selection
 function selectComponent(number) {
 
-    $('#item-tabs').children().eq(2).click();
+    $('#item-tabs').children('[data-content-id="item-bom"]').click();
     bomDisplayItemByPartNumber(number, true, true);
 
 }

@@ -125,6 +125,14 @@
     color : white;
 }
 
+/* Blue theme : addins have a transparent header on a pale surface, so accent is only used for the default button */
+.addin.blue-theme #header.dark { background : transparent; color : var(--color-font); }
+.addin.blue-theme #header.dark #header-subtitle { border-color : var(--color-font); }
+.addin.blue-theme #header.dark .button { background : var(--color-surface-level-1); border-color : var(--color-gray-600); color : var(--color-font); }
+.addin.blue-theme #header.dark .button:hover { background : var(--color-surface-level-1); border-color : var(--color-accent); color : var(--color-accent); }
+.addin.blue-theme #header.dark .button.default { background : var(--color-accent) !important; border-color : var(--color-accent) !important; color : white; }
+.addin.blue-theme #header.dark .button.default:hover { background : var(--color-accent-hover) !important; border-color : var(--color-accent-hover) !important; color : white; }
+
 
 /*  BUTTONS */
 /* ----------------------------------------------------------------------------- */
@@ -463,6 +471,10 @@
 .addin .tree-descriptor {
     padding : 0px;
 }
+.addin .tree-first-col { max-width : unset !important; }
+.addin .tree-column-primary_file_revision_version  { max-width :  74px; min-width : 74px; width : 74px; }
+.addin .tree-column-icon       { max-width : 50px; min-width : 50px; width : 50px;  }
+.addin .tree-column-lifecycle       { max-width : 90px; min-width : 90px; width : 90px;  }
 .addin .panel-counters {
     font-size : 11px;
     padding   : 2px 12px;
@@ -575,6 +587,21 @@
 .addin .attachments-separator {
     margin-top : 16px;
     width      : 100%;
+}
+.addin .drop-zone {
+    font-size    : 10px;
+    padding-left : 12px;
+}
+.addin .drop-zone-icon { 
+    font-size   : 16px;
+    line-height : 22px;
+}
+.addin .drop-zone-processing {
+    padding-top : 6px;
+}
+.addin .drop-zone-processing > div {
+    height : 10px;
+    width  : 10px;
 }
 
 

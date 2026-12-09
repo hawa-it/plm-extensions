@@ -512,11 +512,10 @@ exports.applications = {
     },
     portal         : {
         // panels : {
-        //     insertSearch : {},
-        //     insertRecentItems : {},
-        //     insertBOM : {},
-        //     insertDetails : {},
-        //     insertDetails : {},
+        //     insertSearch    : {},
+        //     insertBookmarks : {},
+        //     insertBOM       : {},
+        //     insertDetails   : {},
         // },
         // viewerFeatures   : {
         //     contextMenu   : false,

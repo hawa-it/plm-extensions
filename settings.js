@@ -51,9 +51,12 @@ exports.common = {
         engineeringProjects          : 213,
         engineeringProjectActivities : 211,
         items                        : 57,
+        qualityInspections           : 101,
         nonConformances              : 98,
         problemReports               : 82,
+        requirementSpecifications    : 142,
         requirements                 : 143,
+        requirementValidations       : 144,
 
         // Products & Projects Workspaces
         products               : 95,
@@ -100,6 +103,7 @@ exports.common = {
         lightPreset            : 4,
         conversionAttempts     : 10,
         conversionDelay        : 3000,
+        // boundingBoxMatch       : 'contained',
         standardFeatures       : {
             contextMenu   : false,
             cube          : false,
@@ -119,6 +123,7 @@ exports.common = {
             hide          : true,
             ghosting      : true,
             highlight     : true,
+            boundingBox   : false,
             single        : true,
             fitToView     : true,
             reset         : true,
@@ -201,7 +206,33 @@ exports.applications = {
     },
 
     classes : {
-        fieldsIncluded : ['DESCRIPTOR', 'WORKSPACE', 'REVISION', 'CLASS_NAME']
+        fieldsIncluded : ['DESCRIPTOR', 'WORKSPACE', 'REVISION', 'CLASS_NAME'],
+        panels : {
+            insertItemSummary : {
+                summaryLayout   : 'tabs',
+                summaryContents : [ { 
+                    type   : 'details', 
+                    params : {
+                        id               : 'details-details', 
+                        collapseContents : true, 
+                        hideHeader       : true,
+                        layout           : 'narrow'
+                    }
+                },{
+                    type   : 'attachments',
+                    params : { 
+                        id            : 'details-attachments', 
+                        contentSize   : 's',
+                        editable      : true , 
+                        hideHeader      : true , 
+                        singleToolbar : 'actions'
+                    }
+                }],
+                openInPLM        : true,
+                bookmark         : true,
+                saveTabSelection : true
+            }
+        }
     },
 
     compare : {
@@ -434,6 +465,7 @@ exports.applications = {
             wsMain   : {
                 workspaceId      : null,   // uses common.workspaceIds.requirements per default
                 workspaceName    : 'Requirements',
+                fieldIdSubtitle  : 'REQUIREMENT_SPECIFICATION',
                 bomViewName      : 'Editor',  // This view must contain all fields listed in the next settings (copyFromTemplate, advancedFields, itemsLocked, itemsReused)
                 copyFromTemplate : [ 'TITLE', 'DESCRIPTION' ],
                 advancedFieldIds : [ 'MATERIAL_COST', 'TOOLING_COST', 'EFFORT', 'TEST_PROCEDURE', 'EXPECTED_RESULT', 'SUCCESS_CRITERIA' ],
@@ -457,6 +489,16 @@ exports.applications = {
                 }
             }],
             panels : {
+                insertLandingSearch         : { // Defines Search panel in Landing Page
+                    workspacesIn : ['Requirements']
+                },
+                insertLandingWorkspaceViews : { // Defines Workspaces Views panel in Landing Page
+                    headerLabel : 'Workspace Requirements'
+                },
+                insertLandingBookmarks      : { // Defines Bookmarks panel in Landing Page
+                    reload       : true,
+                    workspacesIn : ['Requirements']
+                },
                 insertTemplates     : { // Uses insertResults to show the list of available templates when creating a new structure
                     contentSize     : 'xs',
                     layout          : 'grid',
@@ -480,7 +522,7 @@ exports.applications = {
                     search          : true,
                     toggles         : true,
                     openInPLM       : true,
-                    path            : true
+                    treePath        : true
                 },
                 insertDetails       : { // Displays selected item's details in side panel
                     headerLabel     : 'descriptor',
@@ -565,7 +607,7 @@ exports.applications = {
                 search          : true,
                 editable        : true,
                 multiSelect     : true,
-                path            : true,
+                treePath        : true,
                 counters        : true,
                 viewerSelection : true,
             },
@@ -887,6 +929,95 @@ exports.applications = {
     },
 
     matrix : {
+        'equipment-requirements' : {
+            labels : {
+                applicationTitle : 'Requirements Validation Dashboard',
+                buttonCreateNew : {
+                    label : 'New Requirement Validation',
+                    title : 'Click to create new Requirement Validation process'
+                },
+                latestColumnTitle : 'Latest Result'
+            },
+            context : {
+                fieldIdTree    : 'REQUIREMENT_SPECIFICATION', // This single picklist field is used to determine the root element of the tree
+                // fieldIdColumns : 'REQUIREMENT_VALIDATIONS',   // This multi  picklist field is used to determine the items driving the columns
+            },
+            columns : {
+                fieldIds : {
+                    title    : 'ID',
+                    subtitle : 'TITLE',
+                    sort     : 'TARGET_DATE_2',
+                    context  : 'EQUIPMENT'         // Picklist field to set upon new item creation
+                },
+                search : { // Define a search defining the columns if context.fieldIdColumns should not be used
+                    workspaceId       : 144,
+                    fieldIdContext    : 'EQUIPMENT',
+                    additionalFilters : []
+                },
+                sortDirection : 'descending',
+                grid : {
+                    fieldIdLink   : 'BASE_REQUIREMENT',
+                    fieldIdLabel  : 'RESULT',
+                    defaults      : [
+                        { fieldId : 'RESULT', value : '/api/v3/lookups/CUSTOM_LOOKUP_REQUIREMENT_TEST_RESULT/options/1'}
+                    ],
+                    fieldMapping : [
+                        { grid : 'TEST_PROCEDURE'  , source : 'TEST_PROCEDURE'   },
+                        { grid : 'EXPECTED_RESULT' , source : 'EXPECTED_RESULT'  },
+                        { grid : 'SUCCESS_CRITERIA', source : 'SUCCESS_CRITERIA' }
+                    ]
+                }
+            },
+            statusDefinition : {
+                failure : { type : 'failure', className : 'failure', value : 'Failed'   },
+                missing : { type : 'missing', className : 'missing', value : 'Missing', },
+                pending : { type : 'pending', className : 'pending', value : 'Pending'  },
+                success : { type : 'success', className : 'success', value : 'Success'  },
+                partial : { type : 'partial', className : 'partial', value : 'Conditional Success' },
+            },
+            panels : {
+                insertBOM            : { // Tree display on left hand side
+                    headerLabel       : 'descriptor',
+                    placeholder       : 'Find Requirement',
+                    bomViewName       : 'Validation Planning',
+                    fieldsIn          : ['Descriptor', 'Revision'],
+                    parentSelectsChildren : 'All Levels',
+                    contentSize       : 'xs',
+                    multiSelect       : true,
+                    openSelectedInPLM : true,
+                    search            : true,
+                    toggles           : true,
+                    treePath          : true,
+                },
+                insertDetails        : { // Details panel display of tree elmement
+                    headerLabel    : 'descriptor',
+                    expandSections : ['Basic'],
+                    bookmark       : true,
+                    openInPLM      : true,
+                    toggles        : true,
+                },
+                insertItemSummary    : { // Details panel display of matrix column element
+                    bookmark     : true,
+                    hideSubtitle : true,
+                    openInPLM    : true,
+                    reload       : true,    
+                },
+                insertGridRowDetails : { // Details panel display of matrix cell element ( = grid row)
+                    headerLabel : 'descriptor',
+                    fieldsEx    : [ 'Status', 'Step' ],
+                    narrowPanel : true,
+                    openInPLM   : true,
+                    reload      : true
+                },
+                insertCreate         : { // Create dialog invoked from header toolbar
+                    headerLabel  : 'New Requirement Validation',
+                    sectionsIn   : ['Summary'],
+                    fieldsEx     : [ 'REPETITION', 'FINAL_RESULT' ],
+                    cancelButton : true,
+                    hideSections : true
+                }
+            }
+        },
         'product-requirements' : {
             labels : {
                 applicationTitle : 'Requirements Validation Dashboard',
@@ -907,9 +1038,9 @@ exports.applications = {
                     sort     : 'TARGET_DATE_2'
                 },
                 search : { // Define a search defining the columns if context.fieldIdColumns should not be used
-                    // workspaceId       : null,
-                    // fieldIdContext    : '',
-                    // additionalFilters : []
+                    workspaceId       : 144,
+                    fieldIdContext    : 'PRODUCT',
+                    additionalFilters : []
                 },
                 sortDirection : 'descending',
                 grid : {
@@ -971,7 +1102,7 @@ exports.applications = {
                 }
             }
         },
-        'specification-requirements' : {
+        'requirement' : {
             labels : {
                 applicationTitle : 'Requirements Validation Dashboard',
                 buttonCreateNew : {
@@ -980,18 +1111,20 @@ exports.applications = {
                 },
                 latestColumnTitle : 'Latest Result'
             },
-            context : {
-                fieldIdTree    : 'TOP_LEVEL_REQUIREMENT',            // This single picklist field is used to determine the root element of the tree
-                fieldIdColumns : '', // This multi  picklist field is used to determine the items driving the columns
-            },
+            // context : {   // Disabled as started from tree root element
+            //     fieldIdTree    : 'TOP_LEVEL_REQUIREMENT',            // This single picklist field is used to determine the root element of the tree
+            //     fieldIdColumns : '', // This multi  picklist field is used to determine the items driving the columns
+            // },
             columns : {
                 fieldIds : {
                     title    : 'ID',
-                    subtitle : 'TARGET_DATE_2',
+                    context  : 'REQUIREMENT_SPECIFICATION',
+                    subtitle : 'TITLE',
                     sort     : 'TARGET_DATE_2'
                 },
                 search : { // Define a search defining the columns if context.fieldIdColumns should not be used
                     workspaceId       : 144,
+                    fieldIdTree       : 'REQUIREMENT_SPECIFICATION',
                     fieldIdContext    : 'REQUIREMENT_SPECIFICATION',
                     additionalFilters : []
                 },
@@ -1036,10 +1169,11 @@ exports.applications = {
                     toggles        : true,
                 },
                 insertItemSummary    : { // Details panel display of matrix column element
-                    bookmark     : true,
-                    hideSubtitle : true,
-                    openInPLM    : true,
-                    reload       : true,    
+                    bookmark         : true,
+                    hideSubtitle     : true,
+                    maximizeMinimize : true,
+                    openInPLM        : true,
+                    reload           : true,    
                 },
                 insertGridRowDetails : { // Details panel display of matrix cell element ( = grid row)
                     headerLabel : 'descriptor',
@@ -1050,11 +1184,13 @@ exports.applications = {
                 },
                 insertCreate         : { // Create dialog invoked from header toolbar
                     headerLabel  : 'New Requirement Validation',
-                    sectionsIn   : ['Summary'],
+                    sectionsIn   : [ 'Summary' ],
+                    fieldsEx     : [ 'REPETITION', 'FINAL_RESULT' ],
+                    cancelButton : true,
                     hideSections : true
                 }
             }
-        }
+        }        
     },
 
     mbom : {
@@ -1438,6 +1574,254 @@ exports.applications = {
 
     },
 
+    mrp : {
+        labels : {
+            tabMakeBuyDefiniton     : 'Make/Buy Definition',
+            tabProcurementBOM       : 'Procurement BOM',
+            tabProductionBOM        : 'Production BOM',
+            tabProcurementProcesses : 'Procurement Processes',
+            tabProductionOrders     : 'Production Orders',
+            actionSetDefaults       : 'Set Default Procurement Types',
+            actionSaveMBDefinition  : 'Save Make / Buy Changes',
+            columnProcurementType   : 'Procurement Type'
+        },
+        contextFieldIds : {
+            engineeringBOM : 'ENGINEERING_BOM',
+            procurementBOM : 'PROCUREMENT_BOM',
+            productionBOM  : 'PRODUCTION_BOM'
+        },
+        workspaces : {
+            items : {
+                fieldIds : {
+                    makeBuy : 'MAKE_OR_BUY'
+                }
+            },
+            procurementBOMs : {
+                fieldIds : {
+                    context : 'EQUIPMENT'
+                },
+                grid : {
+                    fieldIds : {
+                        item     : 'ITEM',
+                        revision : 'ITEM_REV',
+                        root     : 'ITEM_ROOT',
+                        number   : 'ITEM_NUMBER',
+                        qtyEBOM  : 'QUANTITY_REQUIRED',
+                        dateEBOM : 'BOM_DATE'
+                    },
+                    mapping : [
+                        { from : 'TITLE'       , to : 'ITEM_TITLE'  },
+                        { from : 'LEAD_TIME'   , to : 'LEAD_TIME'   },
+                        { from : 'PDM_CATEGORY', to : 'PDM_CATEGORY'},
+                        { from : 'SUPPLIER'    , to : 'SUPPLIER'    }
+                    ]
+                },
+                newDefaultValues : []
+            },
+            productionBOMs : {
+                fieldIds : {
+                    context : 'EQUIPMENT'
+                },       
+                grid : {
+                    fieldIds : {
+                        item     : 'ITEM',
+                        revision : 'ITEM_REV',
+                        root     : 'ITEM_ROOT',
+                        number   : 'ITEM_NUMBER',
+                        qtyEBOM  : 'QUANTITY_REQUIRED',
+                        dateEBOM : 'BOM_DATE'
+                    },
+                    mapping : [
+                        // { from : 'NUMBER'     , to : 'ITEM_NUMBER'      },
+                        { from : 'TITLE'     , to : 'ITEM_TITLE'      },
+                        // { from : 'LONG_LEAD_TIME', to : 'LONG_LEAD_TIME' },
+                        { from : 'PDM_CATEGORY'  , to : 'PDM_CATEGORY'   },
+                        // { from : 'SUPPLIER'  , to : 'SUPPLIER'   }
+                    ]
+                },                         
+                newDefaultValues : []
+            },
+            procurementProcesses : {
+                fieldIds : {
+                    context : 'EQUIPMENT'
+                },  
+            },
+            productionOrders : {
+                fieldIds : {
+                    context : 'EQUIPMENT'
+                },  
+            }
+        },
+        picklistMakeBuy : {
+            id : 'CUSTOM_LOOKUP_ITEM_MAKE_OR_BUY',
+            values : {
+                empty : '--',
+                make  : 'Make',
+                buy   : 'Buy',
+                stock : 'Stock'
+            }
+        },
+        panels : {
+            landingViews : {
+                headerLabel : 'Workspace Equipments'
+            },
+            landingBookmarks : {
+                headerLabel  : 'Bookmarked Equipments',
+                workspacesIn : [ 'Equipments' ]
+            },
+            insertBOM : {
+                bomViewName : 'Sourcing', // This view must contain the Part Number for viewer highlighting
+                fieldsIn    : [ 'Make or Buy', 'Quantity', 'UoM', 'LT', 'LLT', 'Supplier', 'Supplier Part Number', 'Lifecycle', 'Revision', 'PDM Category' ],
+                contentSize : 'xs',
+                treePath    : true,
+                search      : true,
+                reload      : true,
+                toggles     : true,
+                openSelectedInPLM : true,
+                hideDescriptorRev : true,
+                downloadFiles     : true,
+                downloadRequests  : 5,
+                downloadFormats   : [
+                    { label : 'PDF'   , filter : ['.pdf']         , tooltip : '' },
+                    { label : 'STEP'  , filter : ['.step', '.stp'], tooltip : 'File suffix stp and step will be taken into account' },
+                    { label : 'Office', filter : ['.docx', '.doc', 'xls', 'xlsx', 'ppt', 'pptx'], tooltip : 'This will download all files with suffix doc, docx, xls, xlsx, ppt and pptx' },
+                ],
+            },
+            insertGridProcurementBOM : {
+                contentSize  : 'xs',
+                fieldsEx     : [ 'Quantity Required', 'Quantity Requested' ],
+                fieldsLocked : [ 'ITEM_REV', 'ITEM_TITLE', 'LEAD_TIME', 'PROCUREMENT_PROCESS', 'SUPPLIER'],
+                editable     : false,
+                reload       : true,
+                search       : true
+            },
+            insertGridProductionBOM : {
+                contentSize : 'xs',
+                editable    : true,
+                reload      : true,
+                search      : true
+            },
+            insertContextDetails : {
+                headerLabel    : 'descriptor',
+                expandSections : ['Header'],
+                bookmark       : true,
+                openInPLM      : true,
+                toggles        : true,
+            },
+            insertItemSummary : {
+                hideSubtitle : true,
+                bookmark     : true,
+                openInPLM    : true,
+                headerLabel  : 'descriptor',
+                summaryContents : [{ 
+                    type         : 'details',
+                    params       : { 
+                        id               : 'item-details', 
+                        editable         : true,
+                        toggles          : true,
+                        collapseContents : true
+                    }
+                }, { 
+                    type        : 'attachments',
+                    params      : { 
+                        id            : 'item-attachments',
+                        editable      : true,
+                        singleToolbar : 'controls',
+                        contentSize   : 'xl'
+                    }
+                }, { 
+                    type : 'sourcing',
+                    parmas : {
+                        id : 'item-sourcing'
+                    }
+                }]
+            },
+            insertCreateProcurementProcess : {
+                workspaceIds : [ 672 ],
+                headerLabel  : 'New Procurement Process',
+                sectionsIn   : [ 'Header' ],
+                fieldsIn     : [ 'EQUIPMENT', 'TITLE', 'DESCRIPTION', 'SUPPLIER' ],
+                hideSections : true,
+            },
+            insertResultsProcurementProcess : {
+                workspaceId       : 672,
+                fieldsIn          : [ 'EQUIPMENT', 'DESCRIPTOR', 'TITLE', 'SUPPLIER', 'WF_CURRENT_STATE' ],
+                contentSize       : 'xs',
+                reload            : true,
+                openSelectedInPLM : true,
+                expandContents    : 'grid',
+                expandSettings    : {
+                    hideHeader : true
+                }
+            },
+            insertItemSummaryProcurementProcess : {
+                bookmark    : true,
+                openInPLM   : true,
+                headerLabel : 'descriptor',
+                summaryContents : [{ 
+                    type         : 'details',
+                    params       : { 
+                        id               : 'item-details', 
+                        editable         : true,
+                        toggles          : true,
+                        collapseContents : true
+                    }
+                }, { 
+                    type        : 'attachments',
+                    params      : { 
+                        id            : 'item-attachments',
+                        editable      : true,
+                        singleToolbar : 'controls',
+                        contentSize   : 'xl'
+                    }
+                }, { 
+                    type : 'grid',
+                    parmas : {
+                        id : 'grid'
+                    }
+                }]
+            },               
+            insertResultsProductionOrders : {
+                workspaceId       : 675,
+                fieldsIn          : [ 'DESCRIPTOR', 'TITLE', 'WF_CURRENT_STATE' ],
+                contentSize       : 'xs',
+                reload            : true,
+                openSelectedInPLM : true
+            },
+            insertItemSummaryProductionOrder : {
+                bookmark    : true,
+                openInPLM   : true,
+                headerLabel : 'descriptor',
+                summaryContents : [{ 
+                    type         : 'details',
+                    params       : { 
+                        id               : 'item-details', 
+                        editable         : true,
+                        toggles          : true,
+                        collapseContents : true
+                    }
+                }, { 
+                    type        : 'attachments',
+                    params      : { 
+                        id            : 'item-attachments',
+                        editable      : true,
+                        singleToolbar : 'controls',
+                        contentSize   : 'xl'
+                    }
+                }, { 
+                    type : 'grid',
+                    parmas : {
+                        id : 'grid'
+                    }
+                }]
+            },             
+        },
+        viewerFeatures : {
+            listViews  : true,
+            tags       : true,
+        }
+    },
+
     portal : {
         workspaceId      : null,  // uses common.workspaceIds.items per default
         viewingFormats   : null,  // uses common.viewer.extensionsIncluded per default
@@ -1466,7 +1850,7 @@ exports.applications = {
                 tileImage     : true,
             },
             insertBOM : {
-                bomViewName       : null,  // uses common.workspaces.items.defaultBOMView per default
+                bomViewName       : 'Basic',  // Use a view with attachments column if possible for improved file download performance
                 tableColumnsLimit : 1,
                 counters          : true,
                 depth             : 10,
@@ -1487,8 +1871,8 @@ exports.applications = {
             },
             insertDetails : {
                 expandSections   : ['Basic'],
-                sectionsExcluded : ['Sourcing Summary', 'Compliance', 'Others'],
-                sectionsIncluded : [],
+                sectionsEx       : ['Sourcing Summary', 'Compliance', 'Others'],
+                sectionsIn       : [],
                 sectionsOrder    : ['Basic', 'Technical Details', 'PDM Data'],
                 fieldsExcluded   : ['CLASSIFICATION_STATUS', 'CLASS_DATA', 'ESTIMATED_COST', 'PENDING_PACKAGES'],
                 fieldsIncluded   : [],
@@ -1502,7 +1886,7 @@ exports.applications = {
             },
             insertAttachments : {
                 headerLabel   : 'Files',
-                contentSize   : 'm',
+                contentSize   : 'xs',
                 layout        : 'list',
                 singleToolbar : 'controls',
                 editable      : false,
@@ -1528,6 +1912,7 @@ exports.applications = {
             hide          : true,
             ghosting      : true,
             highlight     : true,
+            boundingBox   : true,
             single        : true,
             fitToView     : true,
             reset         : true,
@@ -2292,7 +2677,12 @@ exports.applications = {
             inventor : {
                 openComponent : true,
                 addComponent  : true,
-            }
+            },
+
+            solidworks : {
+                openComponent : true,
+                addComponent  : true
+            }            
 
         },
 
@@ -2332,18 +2722,18 @@ exports.applications = {
             },{ 
                 type   : 'bom', 
                 params : { 
-                    id               : 'item-bom',
-                    bomViewName      : 'Basic',
-                    headerLabel      : 'BOM',
-                    collapseContents : true,
-                    contentSize      : 'xs',
-                    counters         : true,
-                    openInPLM        : true,
-                    path             : true,
-                    search           : true,
-                    toggles          : true,
-                    onClickItem      : function(elemClicked) { clickBOMItem(elemClicked); },
-                    afterCompletion  : function(id) { genAddinPLMBOMActions(id); }
+                    id                : 'item-bom',
+                    bomViewName       : 'Basic',
+                    headerLabel       : 'BOM',
+                    fieldsIn          : [ 'DESCRIPTOR', 'Icon', 'File Revision', 'Lifecycle' ],
+                    collapseContents  : true,
+                    contentSize       : 'xs',
+                    counters          : true,
+                    openSelectedInPLM : true,
+                    path              : true,
+                    reload            : true,
+                    search            : true,
+                    toggles           : true
                 } 
             },{ 
                 type   : 'similar-items', 
@@ -2392,9 +2782,8 @@ exports.applications = {
 
             headerLabelTasks    : 'My Work List',
             columnsExTasks      : [ 'State Set On', 'State Set By', 'State' ],
-            workspacesInTasks   : [ 'Change Tasks', 'Change Requests', 'Change Orders', 'Problem Reports', 'Project Tasks' ],
+            workspacesInTasks   : [ 'Lean Change Orders', 'Change Tasks', 'Change Requests', 'Change Orders', 'Problem Reports', 'Project Tasks' ],
             expandSectionsTask  : [ 'Task Details', 'Header', 'Details' ]
-
         }
 
     }
@@ -2429,6 +2818,11 @@ exports.menu = [
             title    : 'Workspace Navigator',
             subtitle : 'Manage your master data easily',
             url      : '/navigator'
+        },{ // Requirements Editor
+            icon     : 'icon-list-edit',
+            title    : 'Requirements Editor',
+            subtitle : 'Define proper product requirements',
+            url      : '/editor?config=requirements&'
         },{ // Design Reviews
             icon     : 'icon-markup',
             title    : 'Design Reviews',
@@ -2454,6 +2848,11 @@ exports.menu = [
             title    : 'M/E & Proces BOM Editor',
             subtitle : 'Create Process BOM from Mechatronic BOM',
             url      : '/mepbom'
+        // },{ // Procurement & Production Management
+        //     icon     : 'icon-raw-material',
+        //     title    : 'Material Requirements Planning',
+        //     subtitle : 'Manage material demand & delivery',
+        //     url      : '/mrp'
         },{ // Service Portal
             icon     : 'icon-service',
             title    : 'Service Portal',
@@ -2523,11 +2922,6 @@ exports.menu = [
             title    : 'Administration Shortcuts',
             subtitle : 'Provides quick access to frequently used admin panels',
             url      : '/shortcuts'
-        },{
-            icon     : 'icon-health-monitor',
-            title    : 'UX Server Monitoring',
-            subtitle : 'Review server health, sessions and storage',
-            url      : '/monitoring'
         }]
     },{
         label      : 'Advanced Administration Utilities',
@@ -2542,6 +2936,11 @@ exports.menu = [
             title    : 'User Settings Manager',
             subtitle : 'Configure standards for new and existing users',
             url      : '/users'
+        },{
+            icon     : 'icon-health-monitor',
+            title    : 'UX Server Monitoring',
+            subtitle : 'Review server health, sessions and storage',
+            url      : '/monitoring'            
         }]
     }]
 ]
@@ -2670,17 +3069,23 @@ exports.chrome = {
         label      : 'Edit Requirements Specification',
         icon       : 'zmdi-file-text',
         workspaces : ['products', 'equipments', 'requirements']
-    // },{ // Requirements Validation Matrix for Products and Equipments
+    // },{ // Requirements Validation Matrix for Equipments
+    //     id         : 'equipment-requirements-validation',
+    //     url        : '/matrix?profile=equipment-requirements&',
+    //     label      : 'Requirements Validation Matrix',
+    //     icon       : 'zmdi-badge-check',
+    //     workspaces : ['equipments']
+    // },{ // Requirements Validation Matrix for Products
     //     id         : 'product-requirements-validation',
     //     url        : '/matrix?profile=product-requirements&',
     //     label      : 'Requirements Validation Matrix',
-    //     icon       : 'zmdi-reader',
-    //     workspaces : ['products', 'equipments']
+    //     icon       : 'zmdi-badge-check',
+    //     workspaces : ['products']
     // },{ // Requirements Validation Matrix for Requirements Specifications
     //     id         : 'specification-requirements-validation',
     //     url        : '/matrix?profile=specification-requirements&',
     //     label      : 'Requirements Validation Matrix',
-    //     icon       : 'zmdi-reader',
+    //     icon       : 'zmdi-badge-check',
     //     workspaces : ['requirementSpecifications']
     },{ // BOM Comparison for Items
         id         : 'compare',
@@ -2722,6 +3127,11 @@ exports.chrome = {
         url        : '/mealign?',
         label      : 'M/E Alignment',
         workspaces : ['products', 'equipments']
+    // },{ // MRP for Equipments
+    //     id         : 'mrp-equipments',
+    //     url        : '/mrp?',
+    //     label      : 'MRP',
+    //     workspaces : ['equipments']
     },{ // Manufacturing BOM Editor for Products
         id         : 'mbom-products',
         url        : '/mbom?options=contextfieldidebom:ENGINEERING_BOM,contextfieldidmbom:MANUFACTURING_BOM&',

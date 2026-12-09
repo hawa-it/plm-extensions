@@ -1,7 +1,10 @@
 {
   "name": "plm-extensions",
-  "version": "May 2026",
+  "version": "20. November 2026",
   "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --max-http-header-size=16384 ./bin/www"
   },
@@ -18,6 +21,7 @@
     "morgan": "*",
     "pug": "*",
     "serve-favicon": "*",
-    "serve-index": "^1.9.1"
+    "serve-index": "^1.9.1",
+    "uuid": "^14.0.3"
   }
 }

@@ -47,8 +47,9 @@ server.on('error', onError);
 server.on('listening', onListening);
 
 
-if(!fs.existsSync('storage'      )) fs.mkdirSync('storage'      );
-if(!fs.existsSync('storage/cache')) fs.mkdirSync('storage/cache');
+if(!fs.existsSync('storage'       )) fs.mkdirSync('storage'       );
+if(!fs.existsSync('storage/images')) fs.mkdirSync('storage/images');
+if(!fs.existsSync('bom-cache'     )) fs.mkdirSync('bom-cache'     );
 
 
 /**
@@ -94,6 +95,10 @@ function onListening() {
 
 	startupInfo.forEach(function(line) { console.log(line); });
 
+	// Automatic refresh of the BOM cache, only active if enabled in the settings of the environment file (bomCache)
+	require('../lib/bom-cache-agent').start(app);
+	console.log();
+
 	app.locals.startupInfo = startupInfo.join(';');
 
 }
@@ -103,45 +108,49 @@ function buildStartupInfoLines(bind) {
 	let lines = [];
 
 	lines.push('');
-	lines.push('  >> Using PLM Tenant       ' + app.locals.tenant);
-	lines.push('  >> Using Client ID        ' + app.locals.clientId.substring(0, 8) + '...');
-	lines.push('  >> Using redirect Uri     ' + app.locals.redirectUri);
-	lines.push('  >> Using environment file ' + app.locals.environment);
-	lines.push('  >> Using settings file    ' + app.locals.settings);
-	lines.push('  >> Using Default Theme    ' + app.locals.defaultTheme);
-	lines.push('  >> Cache Enabled?         ' + app.locals.enableCache);
-	lines.push('  >> Debug Mode Enabled?    ' + app.locals.debugMode);
-	lines.push('  >> Fusion Connected?      ' + app.locals.fusionConnected);
-	lines.push('  >> Listening on           ' + bind);
+	lines.push('  >> Using PLM Tenant          ' + app.locals.tenant);
+	lines.push('  >> Using Client ID           ' + app.locals.clientId.substring(0, 8) + '...');
+	lines.push('  >> Using redirect Uri        ' + app.locals.redirectUri);
+	lines.push('  >> Using environment file    ' + app.locals.environment);
+	lines.push('  >> Using settings file       ' + app.locals.settings);
+	lines.push('  >> Using Default Theme       ' + app.locals.defaultTheme);
+	lines.push('  >> Cache Enabled?            ' + app.locals.enableCache);
+	lines.push('  >> Debug Mode Enabled?       ' + app.locals.debugMode);
+	lines.push('  >> Fusion Connected?         ' + app.locals.fusionConnected);
+	lines.push('  >> Listening on              ' + bind);
+	lines.push('  >> BOM Cache Enabled?        ' + app.locals.bomCache.enabled);
+	lines.push('  >> BOM Cache Refresh Time    ' + app.locals.bomCache.refreshTime);
+	lines.push('  >> BOM Cache Workspace Id    ' + app.locals.bomCache.workspaceId);
+	lines.push('  >> BOM Cache User Account    ' + app.locals.bomCache.runAs);
+
+	if(app.locals.monitoringSecret !== '') {
+		lines.push('  >> Server Monitoring         enabled by monitoring secret');
+	} else {
+		lines.push('  >> Server Monitoring         disabled (no secret defined)');
+	}	
 
 	if((app.locals.adminClientId === '') || (app.locals.adminClientSecret === '')) {
 		lines.push('');
 		lines.push('  The USER SETTINGS MANAGER cannot be used as Admin Client ID/Secret is missing');
 	} else {
-		lines.push('  >> Using Admin Client ID  ' + app.locals.adminClientId.substring(0, 8) + '...');
+		lines.push('  >> Using Admin Client ID     ' + app.locals.adminClientId.substring(0, 8) + '...');
 		if((app.locals.ssaAccountId !== ''))  {
-			lines.push('  >> Using SAA Account ID   ' + app.locals.ssaAccountId);
+			lines.push('  >> Using SAA Account ID      ' + app.locals.ssaAccountId);
 		}
 		if((app.locals.ssaKeyId !== ''))  {
-			lines.push('  >> Using SSA Key ID       ' + app.locals.ssaKeyId.substring(0,4) + '...');
+			lines.push('  >> Using SSA Key ID          ' + app.locals.ssaKeyId.substring(0,4) + '...');
 		}
 		if((app.locals.ssaPrivateKey !== ''))  {
-			lines.push('  >> Using SSA Private Key  ' + app.locals.ssaPrivateKey.substring(0,42).replaceAll('\n', '') + '...');
+			lines.push('  >> Using SSA Private Key     ' + app.locals.ssaPrivateKey.substring(0,42).replaceAll('\n', '') + '...');
 		}
-	}
-
-	if(app.locals.monitoringSecret !== '') {
-		lines.push('  >> Server Monitoring      enabled by monitoring secret');
-	} else {
-		lines.push('  >> Server Monitoring      disabled (no secret defined)');
 	}
 
 	if((app.locals.vaultGateway === '') || (app.locals.vaultGateway === '')) {
 		lines.push('');
 		lines.push('  Not connected to Vault as Vault Gateway and/or Vault Name are not defined');
 	} else {
-		lines.push('  >> Using Vault Gateway    ' + app.locals.vaultGateway);
-		lines.push('  >> Using Vault Name       ' + app.locals.vaultName);
+		lines.push('  >> Using Vault Gateway       ' + app.locals.vaultGateway);
+		lines.push('  >> Using Vault Name          ' + app.locals.vaultName);
 	}
 
 	if(typeof app.locals.chrome === 'undefined') {
@@ -177,6 +186,8 @@ function buildStartupInfoLines(bind) {
 	lines.push('  If your login to the UX solutions fails with an error code 401, you most likely are');
 	lines.push('  using an APS of wrong type or with wrong callback URL.');
 	lines.push('');
+	lines.push('');
+	lines.push('--> You can now open the landing page at ' + app.locals.redirectUri.split('/callback')[0]);
 	lines.push('');
 
 	return lines;
