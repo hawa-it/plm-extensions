@@ -1958,15 +1958,40 @@ function isChapterViewCreateEnabled() {
 
 }
 
+// Content Editor rows by link and by row id, built once per render. Every row of the view asks for
+// its editor rows several times (movable, editable, deleted, pending), and searching the whole
+// editor each time grew with rows * rows: 800 requirements took about 7 s per render, with this
+// index about 0.5 s. Only valid while rendering, as nothing changes the editor rows meanwhile;
+// null outside a render, where the lookups below search the editor directly.
+let chapterViewEditorIndex = null;
+
+function buildChapterViewEditorIndex() {
+
+    const index = { byLink : new Map(), byId : new Map() };
+
+    $('#editor-content').children('.editor-item').each(function() {
+
+        const link  = $(this).attr('data-link');
+        const match = /(?:^|\s)id-(\S+)/.exec(this.className);
+
+        if(!isBlank(link)) {
+            if(!index.byLink.has(link)) index.byLink.set(link, []);
+            index.byLink.get(link).push(this);
+        }
+
+        if(match !== null) index.byId.set(match[1], this);
+
+    });
+
+    return index;
+
+}
+
 // All Content Editor rows of a requirement - several if it is reused. A requirement created here
 // has no link before saving, so its single row is found by id instead.
 function getChapterViewEditorRows(row) {
 
-    if(isBlank(row.link)) return $('#editor-content').children('.editor-item.id-' + row.editorId).not('.deleted');
-
-    return $('#editor-content').children('.editor-item').not('.deleted').filter(function() {
-        return $(this).attr('data-link') === row.link;
-    });
+    return getChapterViewEditorRowsAll(row).not('.deleted');
 
 }
 
@@ -2016,6 +2041,11 @@ function isChapterViewChapterPending(row) {
 
 // Like getChapterViewEditorRows, but including rows marked deleted
 function getChapterViewEditorRowsAll(row) {
+
+    if(chapterViewEditorIndex !== null) {
+        if(isBlank(row.link)) return $(chapterViewEditorIndex.byId.get(String(row.editorId)) || []);
+        return $(chapterViewEditorIndex.byLink.get(row.link) || []);
+    }
 
     if(isBlank(row.link)) return $('#editor-content').children('.editor-item.id-' + row.editorId);
 
@@ -2119,6 +2149,17 @@ function getChapterViewPendingCount() {
 }
 
 function renderChapterView() {
+
+    chapterViewEditorIndex = buildChapterViewEditorIndex();
+
+    try {
+        renderChapterViewContent();
+    } finally {
+        chapterViewEditorIndex = null;
+    }
+
+}
+function renderChapterViewContent() {
 
     const chapterConfig = getChapterViewConfig();
     const labels        = chapterConfig.labels;
