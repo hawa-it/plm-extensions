@@ -805,6 +805,153 @@ function insertDashboardSection(elemParent, title) {
         .addClass('dashboard-tiles');
 
 }
+// Row predicates shared by key indicators, tiles and charts, so all of them agree on what
+// "done", "open" or "validated" means. "Validated" means a closed validation wrote a conclusive
+// result (passed or failed); "Pending" is written when a validation was closed without one and
+// does not count - otherwise the coverage would look better than it is.
+function getDashboardPredicates() {
+
+    const fieldIds = config.dashboard.fieldIds;
+    const passed   = config.dashboard.validationPassed || [];
+    const failed   = config.dashboard.validationFailed;
+
+    const predicates = {
+        isDone      : function(part) { return part.details[fieldIds.lifecycle] === config.dashboard.lifecycleDone; },
+        isArchived  : function(part) { return part.details[fieldIds.lifecycle] === config.dashboard.lifecycleArchived; },
+        isPassed    : function(part) { return passed.includes(part.details[fieldIds.validation]); },
+        isFailed    : function(part) { return part.details[fieldIds.validation] === failed; },
+        hasChange   : function(part) { return !isBlank(part.details[fieldIds.change]); },
+        hasTestDefinition : function(part) {
+            const testFieldIds = config.dashboard.testDefinitionFieldIds || [];
+            return (testFieldIds.length > 0) && testFieldIds.every(function(fieldId) { return !isBlank(part.details[fieldId]); });
+        }
+    };
+
+    predicates.isOpen      = function(part) { return !predicates.isDone(part) && !predicates.isArchived(part); };
+    predicates.isValidated = function(part) { return predicates.isPassed(part) || predicates.isFailed(part); };
+
+    return predicates;
+
+}
+
+// Traffic light of a key indicator. ratio is 0 to 1, null when nothing can be counted (n/a);
+// limits are given in percent, see config.dashboard.thresholds. Compared unrounded, so 99.6 %
+// is not shown as green for a limit of 100 %.
+function getDashboardTrafficLight(ratio, limits) {
+
+    if(ratio === null) return 'na';
+    if(isBlank(limits)) return 'neutral';
+
+    const percent = ratio * 100;
+
+    if(limits.lowerIsBetter) return (percent <= limits.green) ? 'green' : ((percent <= limits.yellow) ? 'yellow' : 'red');
+
+    return (percent >= limits.green) ? 'green' : ((percent >= limits.yellow) ? 'yellow' : 'red');
+
+}
+// Whole percent, but never 100 % unless it is exactly that and never 0 % while something is
+// counted, so the figure and the traffic light cannot contradict each other.
+function formatDashboardPercent(ratio) {
+
+    if(ratio === null) return '-';
+
+    const percent = ratio * 100;
+
+    if(percent >= 100) return '100 %';
+    if((percent > 0) && (percent < 1)) return '< 1 %';
+
+    return Math.min(99, Math.round(percent)) + ' %';
+
+}
+
+// The key indicators at the head of the dashboard. Each is a ratio of rows with the rows that
+// need attention as its drill-down filter. An indicator whose fields are not part of the BOM
+// view is 'na' (the missing fields are listed at the top of the dashboard anyway) rather than
+// counted wrongly.
+function getDashboardKpis(parts) {
+
+    const fieldIds   = config.dashboard.fieldIds;
+    const limits     = config.dashboard.thresholds || {};
+    const test       = getDashboardPredicates();
+    const hasFields  = function(list) { return list.every(hasDashboardField); };
+    const testFields = config.dashboard.testDefinitionFieldIds || [];
+    const completeBy = (config.dashboard.completenessFields || []).map(function(field) {
+        return { label : field.label, fieldId : fieldIds[field.key] };
+    });
+
+    const build = function(id, label, numerator, denominator, subtitle, filter, filterLabel, limitKey) {
+        const ratio = (denominator > 0) ? (numerator / denominator) : null;
+        return {
+            id          : id,
+            label       : label,
+            numerator   : numerator,
+            denominator : denominator,
+            ratio       : ratio,
+            status      : getDashboardTrafficLight(ratio, limits[limitKey]),
+            subtitle    : subtitle,
+            filter      : filter,
+            filterLabel : filterLabel
+        };
+    };
+    const unavailable = function(id, label, subtitle) {
+        return { id : id, label : label, numerator : 0, denominator : 0, ratio : null, status : 'na', subtitle : subtitle, filter : null, filterLabel : '' };
+    };
+
+    let kpis = [];
+
+    // Maturity: progress, not a quality - no traffic light. Archived rows are not part of the work to be done.
+    if(hasFields([ fieldIds.lifecycle ])) {
+        const done = parts.filter(test.isDone).length;
+        const open = parts.filter(test.isOpen).length;
+        kpis.push(build('maturity', 'Maturity', done, done + open, done + ' released, ' + open + ' open', test.isOpen, 'Open', 'maturity'));
+    } else kpis.push(unavailable('maturity', 'Maturity', 'Lifecycle missing in BOM view'));
+
+    if(hasFields([ fieldIds.lifecycle, fieldIds.validation ])) {
+        const released  = parts.filter(test.isDone);
+        const validated = released.filter(test.isValidated).length;
+        kpis.push(build('validationCoverage', 'Validation Coverage', validated, released.length, validated + ' of ' + released.length + ' released validated',
+            function(part) { return test.isDone(part) && !test.isValidated(part); }, 'Released, Not Validated', 'validationCoverage'));
+    } else kpis.push(unavailable('validationCoverage', 'Validation Coverage', 'Validation result missing in BOM view'));
+
+    if(hasFields([ fieldIds.validation ])) {
+        const conclusive = parts.filter(test.isValidated).length;
+        const passed     = parts.filter(test.isPassed).length;
+        kpis.push(build('successRate', 'Success Rate', passed, conclusive, passed + ' of ' + conclusive + ' validated successfully',
+            test.isFailed, 'Not Fulfilled', 'successRate'));
+    } else kpis.push(unavailable('successRate', 'Success Rate', 'Validation result missing in BOM view'));
+
+    if((testFields.length > 0) && hasFields(testFields)) {
+        const defined = parts.filter(test.hasTestDefinition).length;
+        kpis.push(build('testability', 'Testability', defined, parts.length, defined + ' of ' + parts.length + ' with complete test definition',
+            function(part) { return !test.hasTestDefinition(part); }, 'Test Definition Incomplete', 'testability'));
+    } else kpis.push(unavailable('testability', 'Testability', 'Test definition fields missing in BOM view'));
+
+    if((completeBy.length > 0) && hasFields(completeBy.map(function(field) { return field.fieldId; }))) {
+
+        const isComplete = function(part) { return completeBy.every(function(field) { return !isBlank(part.details[field.fieldId]); }); };
+        const complete   = parts.filter(isComplete).length;
+
+        // Which field is empty most often - tells where to start
+        const gaps    = completeBy.map(function(field) {
+            return { label : field.label, count : parts.filter(function(part) { return isBlank(part.details[field.fieldId]); }).length };
+        }).sort(function(a, b) { return b.count - a.count; });
+        const subtitle = (complete === parts.length) ? 'All fields filled in' : (complete + ' of ' + parts.length + ' complete, most often missing: ' + gaps[0].label + ' (' + gaps[0].count + ')');
+
+        kpis.push(build('masterData', 'Master Data', complete, parts.length, subtitle,
+            function(part) { return !isComplete(part); }, 'Master Data Incomplete', 'masterData'));
+
+    } else kpis.push(unavailable('masterData', 'Master Data', 'Fields missing in BOM view'));
+
+    if(hasFields([ fieldIds.change ])) {
+        const pending = parts.filter(test.hasChange).length;
+        kpis.push(build('changePressure', 'Change Pressure', pending, parts.length, pending + ' of ' + parts.length + ' with pending change',
+            test.hasChange, 'Change Pending', 'changePressure'));
+    } else kpis.push(unavailable('changePressure', 'Change Pressure', 'Change field missing in BOM view'));
+
+    return kpis;
+
+}
+
 function renderDashboard() {
 
     if(isBlank(dashboardData.timestamp)) return;

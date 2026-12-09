@@ -149,10 +149,39 @@ exports.applications = {
                     reused     : 'REUSED',
                     change     : 'WORKING_CHANGE_ORDER',    // "Change Pending": open Requirement Approval (workspace 508)
                     validation     : 'LATEST_VALIDATION_RESULT', // Written by "REQ - Requirement Validations WF Actions.js" on CLOSE_1
-                    validationDate : 'LATEST_VALIDATION_DATE'    // Written by the same script, enables chart "Age of Latest Validation"
+                    validationDate : 'LATEST_VALIDATION_DATE',   // Written by the same script, enables chart "Age of Latest Validation"
+                    // Added for the key indicators, must be columns of BOM view "Requirements Dashboard":
+                    priority       : 'REQUIREMENT_PRIORITY',     // Single Selection, list CUSTOM_LOOKUP_PRIORITY
+                    chapter        : 'CHAPTER',
+                    description    : 'DESCRIPTION',
+                    group          : 'GROUP_NAME',               // Owner group, Single Selection
+                    businessUnit   : 'BUSINESS_UNIT',
+                    conflicts      : 'CONFLICTING_REQUIREMENTS', // Multiple Selection of requirements
+                    fmea           : 'LINK_FMEA'
                 },
                 categoryOrder     : [ 'Specification', 'Project', 'Catalog' ], // REQ CATEGORY values in display order
-                assessmentFields  : [ // Optional charts, e.g. { fieldId : '<ID>', label : 'Priority Assessment', order : [ ... ] } - field IDs still to be confirmed
+                // Fields PRIORITY, RISK and DIFFICULTY (Radio Button, list CUSTOM_LOOKUP_REQUIREMENT_ASSESSMENT, section Assessment)
+                // exist as well but are not filled; the department uses REQUIREMENT_PRIORITY (decision 2026-12-09), see fieldIds.priority
+                assessmentFields  : [ // Optional charts, e.g. { fieldId : 'PRIORITY', label : 'Priority Assessment', order : [ ... ] }
+                ],
+                // Key indicators at the head of the dashboard. Ratios in percent; green and yellow are the limits of the
+                // traffic light (higher is better, with lowerIsBetter lower is better), anything beyond yellow is red.
+                // Without an entry an indicator is shown neutral. Starting values, to be tuned against real figures.
+                thresholds : {
+                    validationCoverage : { green : 100, yellow : 80 },                      // Released with a conclusive result / Released
+                    successRate        : { green : 95,  yellow : 80 },                      // Success + Conditional Success / conclusive results
+                    testability        : { green : 90,  yellow : 70 },                      // Requirements with a complete test definition
+                    masterData         : { green : 95,  yellow : 80 },                      // Requirements with all completenessFields filled in
+                    changePressure     : { green : 5,   yellow : 15, lowerIsBetter : true } // Requirements with a pending change
+                },
+                validationPassed   : [ 'Success', 'Conditional Success' ], // Results counting as passed; with validationFailed these are the conclusive ones ("Pending" is not)
+                completenessFields : [ // Fields every requirement should carry, as keys of fieldIds
+                    { key : 'level',       label : 'REQ Level'   },
+                    { key : 'source',      label : 'Source'      },
+                    { key : 'type',        label : 'Type'        },
+                    { key : 'priority',    label : 'Priority'    },
+                    { key : 'chapter',     label : 'Chapter'     },
+                    { key : 'description', label : 'Description' }
                 ],
                 lifecycleDone     : 'Released', // Counts as done, every other lifecycle value as open (except archived)
                 lifecycleArchived : 'Archived', // Second target lifecycle of Requirement Approvals, neither done nor open
