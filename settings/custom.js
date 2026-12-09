@@ -220,7 +220,7 @@ exports.applications = {
                 fieldIdChapter     : 'CHAPTER',  // Single Line Text, must be part of the BOM view "Requirements Overview"
                 fieldIdRegister    : 'REQ_LEVEL', // Registers are derived from REQ LEVEL (CUSTOM_LOOKUP_REQ_LEVEL), no separate field
                 fieldIdReqLevel    : 'REQ_LEVEL', // Only used by the optional reqLevel check per register below
-                chapterSort        : 'first-occurrence', // or 'alphanumeric' (e.g. for "01 Plattform & Normen")
+                chapterSort        : 'alphanumeric',     // or 'first-occurrence' (order of the BOM); numeric aware, so "2 Plattform" comes before "10 Normen"
                 hideEmptyRegisters : false,              // false: empty registers are shown greyed out with (0)
                 allowMove          : true,               // Drag & drop between chapters, saved with the Content Editor (needs CHAPTER in advancedFieldIds)
                 allowEdit          : true,               // Title and description editable here, saved with the Content Editor
@@ -231,7 +231,8 @@ exports.applications = {
                     { fieldId : 'ID',          label : 'ID'          },
                     { fieldId : 'TITLE',       label : 'Title'       },
                     { fieldId : 'DESCRIPTION', label : 'Description' },
-                    { fieldId : 'REQUIREMENT_PRIORITY', label : 'Priority' } // REQ Level is given by the tab already
+                    { fieldId : 'REQUIREMENT_PRIORITY', label : 'Priority' }, // REQ Level is given by the tab already
+                    { fieldId : 'LIFECYCLE',   label : 'Status'      }  // Working, Released ...; must be a column of the BOM view "Requirements Overview"
                 ],
                 registers : [                            // Order = order of the tabs; value = REQ LEVEL value exactly as in Fusion (case-insensitive)
                     { label : 'Stakeholder',       value : 'Stakeholder Requirement'        },
@@ -278,7 +279,7 @@ exports.applications = {
                     newId         : '(new)',
                     levelNotFound : 'REQ Level "{value}" is not an option of the picklist, the requirement cannot be created.',
                     rootNotWorking: 'New requirements can only be added while the specification is in work (WIP).',
-                    searchPlaceholder : 'Search ID, title, description',
+                    searchPlaceholder : 'Search requirements',
                     searchClear   : 'Clear search',
                     searchCount   : '{count} of {total}',
                     noMatch       : 'No requirement found'

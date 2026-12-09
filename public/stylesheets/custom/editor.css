@@ -230,6 +230,7 @@ body.chapter-view #add { display : none; }
 .chapter-view-table .chapter-view-col-TITLE     { width : 20%; }   /* DESCRIPTION has no width and takes the rest */
 .chapter-view-table .chapter-view-col-REQ_LEVEL,
 .chapter-view-table .chapter-view-col-REQUIREMENT_PRIORITY { width : 200px; }
+.chapter-view-table .chapter-view-col-LIFECYCLE { width : 140px; }
 
 /* A selected row shows its whole description (a click selects, double-click edits); the other
    cells stay on one line at the top of the row */
