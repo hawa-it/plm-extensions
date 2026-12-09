@@ -76,6 +76,27 @@ body.dashboard-mode #add { display : none; }
 .dashboard-tile-done    { border-left-color : var(--color-status-green);  }
 .dashboard-tile-open    { border-left-color : var(--color-blue-500);      }
 .dashboard-tile-warning { border-left-color : var(--color-status-yellow); }
+/* Key indicators: traffic light on the left edge and a thin bar for the ratio. n/a and neutral
+   keep the standard edge color. */
+.dashboard-kpi-green   { border-left-color : var(--color-status-green);  }
+.dashboard-kpi-yellow  { border-left-color : var(--color-status-yellow); }
+.dashboard-kpi-red     { border-left-color : var(--color-status-red);    }
+.dashboard-kpi-neutral { border-left-color : var(--color-blue-500);      }
+.dashboard-kpi-na      { opacity : 0.6; }
+.dashboard-kpi-bar {
+    background    : var(--color-surface-level-4);
+    border-radius : 2px;
+    height        : 4px;
+    margin-top    : 8px;
+    overflow      : hidden;
+}
+.dashboard-kpi-bar-fill {
+    background : var(--color-blue-500);
+    height     : 100%;
+}
+.dashboard-kpi-green  .dashboard-kpi-bar-fill { background : var(--color-status-green);  }
+.dashboard-kpi-yellow .dashboard-kpi-bar-fill { background : var(--color-status-yellow); }
+.dashboard-kpi-red    .dashboard-kpi-bar-fill { background : var(--color-status-red);    }
 .dashboard-tile-value {
     font-size   : 32px;
     font-weight : bold;

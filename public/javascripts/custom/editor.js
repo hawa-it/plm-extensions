@@ -1000,6 +1000,19 @@ function renderDashboard() {
     const isOpen     = function(part) { return !isDone(part) && !isArchived(part); };
     const noLevel    = function(part) { return isBlank(part.details[fieldIds.level]); };
 
+    // Key indicators first: ratios with traffic light, for a quick read of where the structure stands.
+    // "Not Fulfilled" is the one absolute number next to them, as each of these rows needs a decision.
+    const elemKpis = insertDashboardSection(elemContent, 'Key Indicators');
+
+    for(let kpi of getDashboardKpis(parts)) insertDashboardKpiTile(elemKpis, kpi);
+
+    if(hasDashboardField(fieldIds.validation)) {
+        const isNotFulfilled = getDashboardPredicates().isFailed;
+        const countFailed    = parts.filter(isNotFulfilled).length;
+        insertDashboardTile(elemKpis, 'Not Fulfilled', countFailed, 'Latest result ' + config.dashboard.validationFailed + ', decision needed',
+            (countFailed > 0) ? 'dashboard-kpi dashboard-kpi-red' : '', isNotFulfilled);
+    }
+
     // The filter functions are what a click on the tile applies to the Navigator; the total
     // tile has none, so clicking it clears an active filter instead.
     const elemStatus = insertDashboardSection(elemContent, 'Status');
@@ -1398,6 +1411,22 @@ function insertDashboardBarChart(elemParent, id, title, fieldLabel, fieldId, gro
     });
 
 }
+// Key indicator: ratio in percent with traffic light and a bar. A click shows the rows that
+// hold the indicator back (kpi.filter), e.g. the released requirements without a validation.
+function insertDashboardKpiTile(elemParent, kpi) {
+
+    const elemTile = insertDashboardTile(elemParent, kpi.label, formatDashboardPercent(kpi.ratio), kpi.subtitle,
+        'dashboard-kpi dashboard-kpi-' + kpi.status, kpi.filter, kpi.filterLabel);
+
+    if(kpi.ratio === null) elemTile.attr('title', 'Nothing to count or fields missing in the BOM view');
+
+    $('<div></div>').appendTo(elemTile)
+        .addClass('dashboard-kpi-bar')
+        .append($('<div></div>').addClass('dashboard-kpi-bar-fill').css('width', ((kpi.ratio === null) ? 0 : Math.round(kpi.ratio * 100)) + '%'));
+
+    return elemTile;
+
+}
 // Tile whose value is the number of rows matching the filter. Warning tiles are only
 // highlighted when there actually is something to look at.
 function insertDashboardFilterTile(elemParent, parts, label, subtitle, className, filter) {
@@ -1409,7 +1438,7 @@ function insertDashboardFilterTile(elemParent, parts, label, subtitle, className
     return insertDashboardTile(elemParent, label, count, subtitle, className, filter);
 
 }
-function insertDashboardTile(elemParent, label, value, subtitle, className, filter) {
+function insertDashboardTile(elemParent, label, value, subtitle, className, filter, filterLabel) {
 
     const elemTile = $('<div></div>').appendTo(elemParent)
         .addClass('dashboard-tile')
@@ -1418,7 +1447,7 @@ function insertDashboardTile(elemParent, label, value, subtitle, className, filt
         .attr('title', isBlank(filter) ? 'Click to clear the Navigator filter' : 'Click to show only these rows in the Navigator')
         .click(function() {
             if(isBlank(filter)) clearDashboardFilter();
-            else applyDashboardFilter(label, filter);
+            else applyDashboardFilter(filterLabel || label, filter);
         });
 
     $('<div></div>').appendTo(elemTile).addClass('dashboard-tile-value').html(value);
