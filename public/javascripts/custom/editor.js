@@ -1148,7 +1148,7 @@ function getDashboardPipelineGroups(parts) {
     };
 
     return [
-        { key : 'open',        label : 'Open (no approval yet)', color : color('--color-surface-level-4', '#888') },
+        { key : 'open',        label : 'Open (no approval yet)', color : color('--color-gray-500', '#999') },
         { key : 'preparation', label : 'In Preparation',        color : color('--color-blue-500', '#2a6') },
         { key : 'review',      label : 'In Review',             color : color('--color-status-yellow', '#ec0') },
         { key : 'released',    label : 'Released',              color : color('--color-status-green', '#2a2') }
@@ -1332,7 +1332,7 @@ function getDashboardAgeGroups(parts, fieldId) {
         return { label : range.label, color : range.color, filter : function(part) { const age = getAge(part); return (age !== null) && (age >= range.min) && (age <= range.max); } };
     });
 
-    groups.push({ label : '(no date)', color : color('--color-surface-level-4', '#888'), filter : function(part) { return getAge(part) === null; } });
+    groups.push({ label : '(no date)', color : color('--color-gray-500', '#999'), filter : function(part) { return getAge(part) === null; } });
 
     groups.forEach(function(group) { group.count = parts.filter(group.filter).length; });
 
@@ -1361,7 +1361,7 @@ function getDashboardParents() {
 function getValidationColor(value) {
 
     const style = getComputedStyle(document.body);
-    const names = { 'Success' : '--color-status-green', 'Conditional Success' : '--color-status-yellow', 'Failed' : '--color-status-red', '' : '--color-surface-level-4' };
+    const names = { 'Success' : '--color-status-green', 'Conditional Success' : '--color-status-yellow', 'Failed' : '--color-status-red', '' : '--color-gray-500' };
 
     return style.getPropertyValue(names[value] || '--color-blue-500').trim();
 
