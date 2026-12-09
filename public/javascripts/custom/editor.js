@@ -664,6 +664,7 @@ function toggleDashboard() {
 // never refreshes bomPartsList after saving, and its own view lacks fields such as Change
 // Pending. Unsaved edits are therefore excluded by design and only reported as a count.
 let dashboardData = { link : '', parts : [], stale : true, loading : false, timestamp : null, approvalStates : {} };
+let dashboardChecksOpen = false; // Process Checks folded away until clicked, kept while the dashboard re-renders
 
 function showDashboard() {
 
@@ -903,7 +904,8 @@ function getDashboardKpis(parts) {
     if(hasFields([ fieldIds.lifecycle ])) {
         const done = parts.filter(test.isDone).length;
         const open = parts.filter(test.isOpen).length;
-        kpis.push(build('maturity', 'Maturity', done, done + open, done + ' released, ' + open + ' open', test.isOpen, 'Open', 'maturity'));
+        const archived = parts.filter(test.isArchived).length;
+        kpis.push(build('maturity', 'Maturity', done, done + open, done + ' released, ' + open + ' open' + ((archived > 0) ? (', ' + archived + ' archived not counted') : ''), test.isOpen, 'Open', 'maturity'));
     } else kpis.push(unavailable('maturity', 'Maturity', 'Lifecycle missing in BOM view'));
 
     if(hasFields([ fieldIds.lifecycle, fieldIds.validation ])) {
@@ -962,7 +964,8 @@ function renderDashboard() {
 
     $('<div></div>').appendTo(elemContent)
         .addClass('dashboard-status')
-        .html('Saved state of ' + dashboardData.timestamp.toLocaleTimeString() + ', ' + dashboardData.parts.length + ' requirement rows' +
+        .html('Saved state of ' + dashboardData.timestamp.toLocaleTimeString() + ', ' + dashboardData.parts.length + ' requirement rows, ' +
+            new Set(dashboardData.parts.map(function(part) { return part.link; })).size + ' unique (reused ones only once)' +
             (onlyLeaves ? ', counting only the ' + getDashboardParts().length + ' leaves' : ''));
 
     if(countUnsaved > 0) {
@@ -989,16 +992,8 @@ function renderDashboard() {
 
     // Counted per row, the same way the Navigator lists them (a reused requirement appears
     // once per usage), so a Navigator filter by tile later shows exactly the number on it.
-    const parts       = getDashboardParts();
-    const countUnique = new Set(parts.map(function(part) { return part.link; })).size;
-
-    // Archived is a target lifecycle of Requirement Approvals besides Released (process
-    // description, 3.1.9 / 3.2.2). Such rows are neither done nor open, so they get their own
-    // tile instead of inflating the open count.
-    const isDone     = function(part) { return part.details[fieldIds.lifecycle] === config.dashboard.lifecycleDone; };
-    const isArchived = function(part) { return part.details[fieldIds.lifecycle] === config.dashboard.lifecycleArchived; };
-    const isOpen     = function(part) { return !isDone(part) && !isArchived(part); };
-    const noLevel    = function(part) { return isBlank(part.details[fieldIds.level]); };
+    const parts = getDashboardParts();
+    const test  = getDashboardPredicates();
 
     // Key indicators first: ratios with traffic light, for a quick read of where the structure stands.
     // "Not Fulfilled" is the one absolute number next to them, as each of these rows needs a decision.
@@ -1007,94 +1002,10 @@ function renderDashboard() {
     for(let kpi of getDashboardKpis(parts)) insertDashboardKpiTile(elemKpis, kpi);
 
     if(hasDashboardField(fieldIds.validation)) {
-        const isNotFulfilled = getDashboardPredicates().isFailed;
-        const countFailed    = parts.filter(isNotFulfilled).length;
+        const countFailed = parts.filter(test.isFailed).length;
         insertDashboardTile(elemKpis, 'Not Fulfilled', countFailed, 'Latest result ' + config.dashboard.validationFailed + ', decision needed',
-            (countFailed > 0) ? 'dashboard-kpi dashboard-kpi-red' : '', isNotFulfilled);
+            (countFailed > 0) ? 'dashboard-kpi dashboard-kpi-red' : '', test.isFailed);
     }
-
-    // The filter functions are what a click on the tile applies to the Navigator; the total
-    // tile has none, so clicking it clears an active filter instead.
-    const elemStatus = insertDashboardSection(elemContent, 'Status');
-
-    insertDashboardTile(elemStatus, 'Requirements', parts.length, countUnique + ' unique (reused ones only once)', '', null);
-    insertDashboardFilterTile(elemStatus, parts, 'Done', 'Lifecycle ' + config.dashboard.lifecycleDone, 'dashboard-tile-done', isDone);
-    insertDashboardFilterTile(elemStatus, parts, 'Open', 'Any other lifecycle', 'dashboard-tile-open', isOpen);
-    insertDashboardFilterTile(elemStatus, parts, 'Archived', 'Lifecycle ' + config.dashboard.lifecycleArchived, '', isArchived);
-
-    // Requirement Approvals (workspace 508) by workflow state, see config.dashboard.approvalStates
-    if(hasDashboardField(fieldIds.change)) {
-
-        const states  = config.dashboard.approvalStates;
-        const inState = function(list) { return function(part) { return list.includes(getDashboardApprovalState(part)); }; };
-
-        insertDashboardFilterTile(elemStatus, parts, 'In Preparation', 'Approval in ' + states.preparation.join(' / '), 'dashboard-tile-open', inState(states.preparation));
-        insertDashboardFilterTile(elemStatus, parts, 'In Review', 'Approval in ' + states.review.join(' / '), 'dashboard-tile-open', inState(states.review));
-
-        // A released row with a pending change is being revised (process description, 5.7)
-        insertDashboardFilterTile(elemStatus, parts, 'In Revision', 'Released, change pending', '', function(part) {
-            return isDone(part) && (getDashboardApprovalState(part) !== null);
-        });
-
-        const countUnknown = parts.filter(function(part) { return getDashboardApprovalState(part) === ''; }).length;
-
-        if(countUnknown > 0) {
-            insertDashboardFilterTile(elemStatus, parts, 'Change Pending, State Unknown', 'Approval state could not be read', 'dashboard-tile-warning', function(part) {
-                return getDashboardApprovalState(part) === '';
-            });
-        }
-
-    }
-
-    // Validation, see process description: requirements are to be released before they get
-    // validated (5.6), validations continue until all relevant requirements are covered
-    // (4.1, step 6), and failed ones need a decision by project management (5.10).
-    // "Validated" means a closed validation has written a result, whatever it is.
-    const isValidated = function(part) { return !isBlank(part.details[fieldIds.validation]); };
-    const isFailed    = function(part) { return part.details[fieldIds.validation] === config.dashboard.validationFailed; };
-
-    const elemValidation = insertDashboardSection(elemContent, 'Validation');
-
-    insertDashboardFilterTile(elemValidation, parts, 'Not Fulfilled', 'Latest result ' + config.dashboard.validationFailed + ', decision needed', 'dashboard-tile-warning', isFailed);
-    insertDashboardFilterTile(elemValidation, parts, 'Released, Not Validated', 'Validation still to be done', 'dashboard-tile-open', function(part) {
-        return isDone(part) && !isValidated(part);
-    });
-    insertDashboardFilterTile(elemValidation, parts, 'Validated, Not Released', 'Should be released before validation', 'dashboard-tile-warning', function(part) {
-        return isValidated(part) && isOpen(part);
-    });
-
-    // Without a test definition a requirement cannot be validated - only shown if the test
-    // definition fields are part of the dashboard's BOM view (they are long text fields, so
-    // adding them makes the request larger).
-    if((testFieldIds.length > 0) && testFieldIds.every(hasDashboardField)) {
-        insertDashboardFilterTile(elemValidation, parts, 'Not Validatable', 'Released, but test definition incomplete', 'dashboard-tile-warning', function(part) {
-            return isDone(part) && testFieldIds.some(function(fieldId) { return isBlank(part.details[fieldId]); });
-        });
-    }
-
-    const elemQuality = insertDashboardSection(elemContent, 'Data Quality');
-
-    insertDashboardFilterTile(elemQuality, parts, 'Without REQ Level', 'Required for the hierarchy check', 'dashboard-tile-warning', noLevel);
-
-    // REQ Level, Source and Type are to be filled in by the user before release (process
-    // description, appendix 6.1)
-    insertDashboardFilterTile(elemQuality, parts, 'Incomplete', 'Not released, REQ Level, Source or Type empty', 'dashboard-tile-warning', function(part) {
-        return isOpen(part) && [ fieldIds.level, fieldIds.source, fieldIds.type ].some(function(fieldId) { return isBlank(part.details[fieldId]); });
-    });
-
-    // Catalog requirements are meant to be reused only once released (5.5)
-    insertDashboardFilterTile(elemQuality, parts, 'Catalog, Not Released', 'Reused before its release', 'dashboard-tile-warning', function(part) {
-        return (part.details[fieldIds.category] === config.dashboard.categoryCatalog) && isOpen(part);
-    });
-
-    // Releasing a requirement releases all its sub requirements (5.6), so an unreleased row
-    // below a released one points to a later change or an inconsistency worth checking.
-    const parentOf = getDashboardParents();
-
-    insertDashboardFilterTile(elemQuality, parts, 'Unreleased Below Released', 'Parent released, this row not', 'dashboard-tile-warning', function(part) {
-        const parent = parentOf.get(part);
-        return !isBlank(parent) && isDone(parent) && isOpen(part);
-    });
 
     const elemCharts = $('<div></div>').appendTo(elemContent)
         .addClass('dashboard-charts');
@@ -1149,6 +1060,71 @@ function renderDashboard() {
             insertDashboardBarChart(elemCharts, 'dashboard-chart-assessment-' + assessment.fieldId, 'Requirements by ' + assessment.label, assessment.label, assessment.fieldId,
                 getDashboardGroups(parts, assessment.fieldId, assessment.order || []));
         }
+    }
+
+
+    // Process checks: rules from the process description that are not indicators of progress but
+    // point at rows worth a look. Folded away by default, the title says how many findings there are.
+    const parentOf = getDashboardParents();
+    const checks   = [];
+
+    // Validation before release is the wrong way round (5.6)
+    checks.push({ label : 'Validated, Not Released', subtitle : 'Should be released before validation', filter : function(part) {
+        return test.isValidated(part) && test.isOpen(part);
+    }});
+
+    // Catalog requirements are meant to be reused only once released (5.5)
+    checks.push({ label : 'Catalog, Not Released', subtitle : 'Reused before its release', filter : function(part) {
+        return (part.details[fieldIds.category] === config.dashboard.categoryCatalog) && test.isOpen(part);
+    }});
+
+    // Releasing a requirement releases all its sub requirements (5.6), so an unreleased row
+    // below a released one points to a later change or an inconsistency worth checking.
+    checks.push({ label : 'Unreleased Below Released', subtitle : 'Parent released, this row not', filter : function(part) {
+        const parent = parentOf.get(part);
+        return !isBlank(parent) && test.isDone(parent) && test.isOpen(part);
+    }});
+
+    if(hasDashboardField(fieldIds.change)) {
+        checks.push({ label : 'Change Pending, State Unknown', subtitle : 'Approval state could not be read', filter : function(part) {
+            return getDashboardApprovalState(part) === '';
+        }});
+    }
+
+    if(hasDashboardField(fieldIds.conflicts)) {
+        checks.push({ label : 'With Conflicts', subtitle : 'Conflicting requirements entered', filter : function(part) {
+            return !isBlank(part.details[fieldIds.conflicts]);
+        }});
+    }
+
+    // Not a finding, only how far the risk analysis reaches
+    if(hasDashboardField(fieldIds.fmea)) {
+        checks.push({ label : 'With FMEA Link', subtitle : 'Linked to a failure mode analysis', info : true, filter : function(part) {
+            return !isBlank(part.details[fieldIds.fmea]);
+        }});
+    }
+
+    const countFindings = checks.filter(function(check) { return !check.info; }).reduce(function(sum, check) { return sum + parts.filter(check.filter).length; }, 0);
+
+    const elemChecksTitle = $('<div></div>').appendTo(elemContent)
+        .addClass('dashboard-section-title')
+        .addClass('dashboard-section-collapsible')
+        .toggleClass('open', dashboardChecksOpen)
+        .attr('title', 'Click to show or hide')
+        .html('Process Checks (' + countFindings + ((countFindings === 1) ? ' finding' : ' findings') + ')');
+
+    const elemChecks = $('<div></div>').appendTo(elemContent)
+        .addClass('dashboard-tiles')
+        .toggle(dashboardChecksOpen);
+
+    elemChecksTitle.click(function() {
+        dashboardChecksOpen = !dashboardChecksOpen;
+        $(this).toggleClass('open', dashboardChecksOpen);
+        elemChecks.toggle(dashboardChecksOpen);
+    });
+
+    for(let check of checks) {
+        insertDashboardFilterTile(elemChecks, parts, check.label, check.subtitle, check.info ? '' : 'dashboard-tile-warning', check.filter);
     }
 
 }
