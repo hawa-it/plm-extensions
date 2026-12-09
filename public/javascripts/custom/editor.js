@@ -1661,6 +1661,7 @@ let chapterViewLastClick = null;      // uid of the last selected row, start of 
 let chapterViewDrag      = null;      // { register, uids } while rows are being dragged
 let chapterViewCollapsed = new Set(); // register key + '|' + chapter key of collapsed chapters
 let chapterViewEditUid   = null;      // uid of the row whose title and description are being edited
+let chapterViewSearch    = '';        // text typed into the search field, rows without a match are hidden
 
 function getChapterViewConfig() {
 
@@ -1704,6 +1705,31 @@ $(document).ready(function() {
     // Same save as in the Content Editor, whose button is hidden while this view is open
     const elemControls = $('<div></div>').appendTo(elemHeader)
         .addClass('panel-controls');
+
+    // Outside the re-rendered content, so the field keeps its focus while typing
+    const elemSearch = $('<div></div>').appendTo(elemControls)
+        .addClass('chapter-view-search');
+
+    $('<input></input>').appendTo(elemSearch)
+        .attr('id', 'chapter-view-search')
+        .attr('placeholder', chapterConfig.labels.searchPlaceholder)
+        .on('input', function() {
+            setChapterViewSearch($(this).val());
+        })
+        .on('keydown', function(e) {
+            if(e.key === 'Escape') setChapterViewSearch('');
+        });
+
+    $('<span></span>').appendTo(elemSearch)
+        .attr('id', 'chapter-view-search-clear')
+        .addClass('chapter-view-search-clear')
+        .addClass('hidden')
+        .attr('title', chapterConfig.labels.searchClear)
+        .text('\u00d7')
+        .click(function() {
+            setChapterViewSearch('');
+            $('#chapter-view-search').focus();
+        });
 
     $('<div></div>').appendTo(elemControls)
         .attr('id', 'chapter-view-pending')
@@ -1815,6 +1841,9 @@ afterBOMCompletion = function(id, data) {
         chapterViewSelection.clear();
         chapterViewCollapsed.clear();
         chapterViewEditUid = null;
+        chapterViewSearch  = '';
+        $('#chapter-view-search').val('');
+        $('#chapter-view-search-clear').addClass('hidden');
         renderChapterView();
     }
 
@@ -2229,6 +2258,8 @@ function renderChapterViewContent() {
             .addClass('chapter-view-tab-label')
             .toggleClass('chapter-view-tab-empty', register.count === 0)
             .attr('data-register', register.key)
+            .attr('data-label', register.label)
+            .attr('data-total', register.count)
             .text(register.label + ' (' + register.count + ')')
             .click(function() {
                 clearChapterViewSelection();
@@ -2239,6 +2270,12 @@ function renderChapterViewContent() {
         const elemTabContent = $('<div></div>').appendTo(elemTabContents)
             .addClass('chapter-view-tab')
             .addClass('hidden');
+
+        // Shown by applyChapterViewSearch while no requirement of this tab matches
+        $('<div></div>').appendTo(elemTabContent)
+            .addClass('chapter-view-nomatch')
+            .addClass('hidden')
+            .text(labels.noMatch);
 
         // An empty register still offers "No Chapter" to create the first requirement in it
         if(register.count === 0) {
@@ -2260,6 +2297,8 @@ function renderChapterViewContent() {
     if(elemTab.length === 0) elemTab = elemTabs.children().first();
 
     clickTab(elemTab);
+
+    applyChapterViewSearch();
 
     // Re-rendered after every move, so keep the reading position
     elemTabContents.scrollTop(scrollTop);
@@ -2507,14 +2546,20 @@ function insertChapterViewTable(elemChapter, register, chapter) {
                 .attr('title', labels.levelMismatch.replace('{expected}', register.reqLevel).replace('{actual}', actual || '-'));
         }
 
+        let searchText = [];
+
         for(let column of chapterConfig.columns) {
             const value = ((column.fieldId === 'ID') && (row.id === '') && isBlank(row.link)) ? labels.newId : getChapterViewValue(row.details, column.fieldId);
             const text  = getChapterViewText(value);
+            searchText.push(text);
             $('<td></td>').appendTo(elemRow)
                 .addClass('chapter-view-col-' + column.fieldId)
                 .attr('title', text)
                 .text(text);
         }
+
+        // What the search field looks at: the texts shown in the columns
+        elemRow.attr('data-search', searchText.join(' ').toLowerCase());
 
         const elemOpen = $('<td></td>').appendTo(elemRow).addClass('chapter-view-col-open');
 
@@ -2956,13 +3001,77 @@ function updateChapterViewRowId(elemEditor, requirementId) {
 
 }
 
+// Search field: hides rows that do not contain every typed word (case-insensitive, in the texts of
+// the columns) and chapters without a match. Only toggles classes, the list is not rebuilt, so
+// typing stays quick in long lists. Chapters with a match show open while searching without
+// touching the collapsed state, the row being edited stays visible, and the drop bar still
+// offers every chapter so that found rows can be moved anywhere.
+function setChapterViewSearch(value) {
+
+    chapterViewSearch = value;
+
+    $('#chapter-view-search').val(value);
+    $('#chapter-view-search-clear').toggleClass('hidden', value === '');
+
+    clearChapterViewSelection();
+    applyChapterViewSearch();
+
+}
+function applyChapterViewSearch() {
+
+    const labels      = getChapterViewConfig().labels;
+    const terms       = chapterViewSearch.toLowerCase().split(/\s+/).filter(function(term) { return term !== ''; });
+    const isSearching = terms.length > 0;
+    const elemTabs    = $('#chapter-view-content').find('.chapter-view-tab-label');
+
+    $('#chapter-view').toggleClass('chapter-view-searching', isSearching);
+
+    $('#chapter-view-content').find('.chapter-view-tab').each(function(tabIndex) {
+
+        const elemTab    = $(this);
+        let   countTab   = 0;
+
+        elemTab.find('.chapter-view-chapter').each(function() {
+
+            const elemChapter = $(this);
+            const elemRows    = elemChapter.find('.chapter-view-row');
+            let   countShown  = 0;
+
+            elemRows.each(function() {
+
+                const text   = $(this).attr('data-search') || '';
+                const isEdit = ($(this).attr('data-uid') === chapterViewEditUid);
+                const isShown = !isSearching || isEdit || terms.every(function(term) { return text.indexOf(term) >= 0; });
+
+                $(this).toggleClass('chapter-view-row-filtered', !isShown);
+                if(isShown) countShown++;
+
+            });
+
+            elemChapter.toggleClass('chapter-view-chapter-filtered', isSearching && (countShown === 0));
+            elemChapter.find('.chapter-view-chapter-count').first().text('(' + (isSearching ? labels.searchCount.replace('{count}', countShown).replace('{total}', elemRows.length) : elemRows.length) + ')');
+
+            countTab += countShown;
+
+        });
+
+        elemTab.find('.chapter-view-nomatch').toggleClass('hidden', !isSearching || (countTab > 0));
+
+        const elemLabel = elemTabs.eq(tabIndex);
+
+        elemLabel.text(elemLabel.attr('data-label') + ' (' + (isSearching ? labels.searchCount.replace('{count}', countTab).replace('{total}', elemLabel.attr('data-total')) : elemLabel.attr('data-total')) + ')');
+
+    });
+
+}
+
 // Plain click selects only this row, Ctrl + click adds or removes it, Shift + click selects all
 // rows between the last selected one and this one, in the order shown in the current tab.
 // Locked rows can be selected too (e.g. to open them in the editor), moves skip them anyway.
 function selectChapterViewRow(elemRow, isToggle, isRange) {
 
     const uid      = elemRow.attr('data-uid');
-    const elemRows = elemRow.closest('.chapter-view-tab').find('.chapter-view-row');
+    const elemRows = elemRow.closest('.chapter-view-tab').find('.chapter-view-row').not('.chapter-view-row-filtered');
 
     if(isRange && (chapterViewLastClick !== null)) {
         const uids = elemRows.toArray().map(function(elem) { return $(elem).attr('data-uid'); });

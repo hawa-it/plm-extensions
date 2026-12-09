@@ -215,7 +215,7 @@ exports.applications = {
                     noSpec   : 'No specification found for this structure.'
                 }
             },
-            chapterView : { // Read-only chapter view (custom/editor.js), groups the loaded structure like the department's Excel
+            chapterView : { // Chapter view (custom/editor.js), groups the loaded structure like the department's Excel; moves, edits, creates and deletes
                 enabled            : true,
                 fieldIdChapter     : 'CHAPTER',  // Single Line Text, must be part of the BOM view "Requirements Overview"
                 fieldIdRegister    : 'REQ_LEVEL', // Registers are derived from REQ LEVEL (CUSTOM_LOOKUP_REQ_LEVEL), no separate field
@@ -277,7 +277,11 @@ exports.applications = {
                     confirmMerge  : 'Chapter "{title}" already exists in this register, the requirements are moved into it. Continue?',
                     newId         : '(new)',
                     levelNotFound : 'REQ Level "{value}" is not an option of the picklist, the requirement cannot be created.',
-                    rootNotWorking: 'New requirements can only be added while the specification is in work (WIP).'
+                    rootNotWorking: 'New requirements can only be added while the specification is in work (WIP).',
+                    searchPlaceholder : 'Search ID, title, description',
+                    searchClear   : 'Clear search',
+                    searchCount   : '{count} of {total}',
+                    noMatch       : 'No requirement found'
                 }
             },
             panels : {
