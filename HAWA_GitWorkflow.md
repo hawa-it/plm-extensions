@@ -20,6 +20,21 @@ This document describes the process to update the `/sandbox` branch of the PLM E
 4. Click "Update branch" to get latest changes from upstream
 5. Compare /settings.js with /settings/settings_hawa.js and synchronize manually the 2 files. There may be new lines as well as deleted lines. Each difference must be analyzed and synchronized accordingly.
 
+**If "Sync fork" reports conflicts** (happens when upstream changes files that were also changed in `sandbox`, e.g. `public/javascripts/apps/editor.js`, `public/javascripts/dev/matrix.js` or `settings/custom.js`), merge locally instead:
+
+```bash
+git remote add dickmans https://github.com/dickmans/plm-extensions.git   # once
+git fetch dickmans
+git merge-tree --write-tree --name-only sandbox dickmans/main            # lists conflicting files
+git checkout -b merge-dickmans-<yyyy-mm> sandbox
+git merge --no-commit --no-ff dickmans/main                              # resolve conflicts, then commit
+```
+
+- Resolve each conflict so that upstream's new structure is kept and our changes are re-applied on top of it. Explain every resolution in the merge commit message.
+- After the merge, check places that read request responses by index (`responses[n]` in `apps/editor.js`, `dev/matrix.js`): upstream may have added a request, which shifts the indexes without any text conflict.
+- Check `package.json` (`engines.node`) against the Node version in `.github/workflows/azure-webapp-deployment.yml` and in the Azure Web App runtime settings. Since the release of 20 November 2026 Node 22.13 or later is required.
+- Start the app locally (`npm start`) and test before pushing. Then fast-forward `sandbox` (`git checkout sandbox && git merge --ff-only merge-dickmans-<yyyy-mm>`) and push as described in step 4.
+
 ### 2. Get Repository Locally
 
 ```bash
@@ -52,6 +67,7 @@ git push origin sandbox
 ```
 
 1. This push will trigger the deployment of the new code in the sandbox environment. Check Deployment on Github
+   - A push that changes a file under `.github/workflows/` is rejected without the `workflow` scope. Renew the login once with `gh auth refresh -h github.com -s workflow` and confirm the code in the browser.
 2. Once deployed, test your changes
 3. If ok, then merge into branch /main as described below (through a pull request)
 
