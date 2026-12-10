@@ -13,8 +13,27 @@ block body
         #header.dark
             #header-logo
             #header-title= title
-            #header-subtitle
+            #header-subtitle.hidden
             #header-toolbar
+                .button.hidden#tuep-back
+                .button.hidden#tuep-export
                 #header-avatar
 
         #main.screen
+
+            //- Einstieg: aktive TTM-Projekte
+            .surface-level-2.pos-abs-max#tuep-projects
+
+            //- Projektansicht: links Kopf, Gate-Leiste, Filter und Matrix, rechts Position und Artikel
+            .surface-level-1.pos-abs-max.hidden#tuep-project
+
+                .surface-level-2.pos-abs-left#tuep-content
+                    #tuep-head
+                    #tuep-gates
+                    #tuep-filters
+                    #tuep-matrix
+
+                .surface-level-2.pos-abs-right#tuep-side
+                    .surface-level-3.pos-abs-top#tuep-stages
+                    .surface-level-3.pos-abs-max#tuep-details
+                    .surface-level-3.pos-abs-bottom#tuep-article

@@ -1,0 +1,115 @@
+/* TÜP Dashboard: Layout und Ampelfarben. Farben nur über die Variablen des Frameworks. */
+
+:root {
+
+    --tuep-border-vertical   : 16px;
+    --tuep-border-horizontal : 24px;
+    --tuep-width-side        : 520px;
+
+}
+
+
+/* MASTER LAYOUT */
+/* ----------------------------------------------------------------------------- */
+#tuep-projects,
+#tuep-content,
+#tuep-stages,
+#tuep-details,
+#tuep-article {
+    border-width : var(--tuep-border-vertical) var(--tuep-border-horizontal);
+}
+#tuep-content {
+    overflow : auto;
+    right    : calc(var(--tuep-width-side) + (2 * var(--tuep-border-horizontal)));
+}
+#tuep-side {
+    width : var(--tuep-width-side);
+}
+#tuep-stages  { height : 72px; }
+#tuep-details { top : 72px; bottom : 50%; }
+#tuep-article { top : 50%; }
+
+#tuep-projects { overflow : auto; }
+
+
+/* STATUSMELDUNGEN */
+/* ----------------------------------------------------------------------------- */
+.tuep-message {
+    opacity : 0.7;
+    padding : 12px 0px;
+}
+
+
+/* PROJEKTLISTE */
+/* ----------------------------------------------------------------------------- */
+.tuep-title {
+    font-size     : 20px;
+    font-weight   : bold;
+    margin-bottom : 16px;
+}
+#tuep-projects table {
+    border-collapse : collapse;
+    width           : 100%;
+}
+#tuep-projects th,
+#tuep-projects td {
+    padding    : 8px 12px;
+    text-align : left;
+}
+#tuep-projects tbody tr { cursor : pointer; }
+#tuep-projects tbody tr:hover td { background : var(--color-hover-background); }
+
+
+/* KOPF UND KENNZAHLEN */
+/* ----------------------------------------------------------------------------- */
+#tuep-head { margin-bottom : 16px; }
+.tuep-head-info {
+    align-items : baseline;
+    display     : flex;
+    flex-wrap   : wrap;
+    gap         : 4px 32px;
+    margin-bottom : 12px;
+}
+.tuep-head-project { font-size : 20px; font-weight : bold; }
+.tuep-head-label   { opacity : 0.7; }
+.tuep-tiles {
+    display               : grid;
+    gap                   : 12px;
+    grid-template-columns : repeat(auto-fill, minmax(170px, 1fr));
+}
+.tuep-tile {
+    background  : var(--color-surface-level-3);
+    border-left : 4px solid var(--color-blue-500);
+    padding     : 10px 14px;
+}
+.tuep-tile-red     { border-left-color : var(--color-status-red);    }
+.tuep-tile-yellow  { border-left-color : var(--color-status-yellow); }
+.tuep-tile-green   { border-left-color : var(--color-status-green);  }
+.tuep-tile-value   { font-size : 30px; font-weight : bold; line-height : 38px; }
+.tuep-tile-label   { font-weight : bold; }
+.tuep-tile-detail  { font-size : 12px; opacity : 0.7; }
+
+
+/* GATE-LEISTE */
+/* ----------------------------------------------------------------------------- */
+#tuep-gates {
+    display       : flex;
+    gap           : 8px;
+    margin-bottom : 16px;
+    overflow-x    : auto;
+}
+.tuep-gate {
+    background  : var(--color-surface-level-3);
+    border-top  : 4px solid var(--color-blue-500);
+    flex        : 1 0 130px;
+    padding     : 8px 10px;
+}
+.tuep-gate.tuep-gate-clickable          { cursor : pointer; }
+.tuep-gate.tuep-gate-clickable:hover    { background : var(--color-hover-background); }
+.tuep-gate.tuep-gate-selected           { outline : 2px solid var(--color-accent); }
+.tuep-gate.tuep-gate-reached            { border-top-color : var(--color-status-green); }
+.tuep-gate.tuep-gate-notplanned         { border-top-color : var(--color-gray-500); opacity : 0.5; }
+.tuep-gate-key    { font-size : 18px; font-weight : bold; }
+.tuep-gate-label  { font-size : 12px; margin-bottom : 6px; min-height : 30px; }
+.tuep-gate-date   { display : flex; font-size : 12px; justify-content : space-between; }
+.tuep-gate-date span:first-child { opacity : 0.7; }

@@ -6,6 +6,7 @@ let tuepProject    = null;   // gewähltes Projekt: { dmsId, link, descriptor, s
 let tuepRecords    = [];     // eine Zeile je Projekt, Artikel und Musterstufe (aufbereitet)
 let tuepRows       = [];     // eine Zeile je Artikel (Pivot über die Musterstufen)
 let tuepToday      = null;   // Stichtag (Mitternacht), einmal beim Laden gesetzt
+let tuepState      = { gate : '' };   // Auswahl und Filter der Projektansicht
 
 
 $(document).ready(function() {
@@ -39,17 +40,282 @@ $(document).ready(function() {
 // Einstieg: mit ?dmsId=<Projekt> direkt ins Projekt, sonst Projektliste
 function tuepStart() {
 
-    // Wird in den folgenden Schritten um die Oberfläche ergänzt.
-    if(!isBlank(urlParameters.dmsId)) {
-        tuepLoadProject(urlParameters.dmsId).then(function(project) {
-            tuepProject = project;
-            return tuepLoadPositions(project);
-        }).then(function(rows) {
-            tuepSetData(rows);
-        }).catch(function(error) {
-            console.log(error);
-        });
+    $('#tuep-back').html(tuepLabel('backToProjects')).click(function() { tuepShowProjects(); });
+
+    if(!isBlank(urlParameters.dmsId)) tuepOpenProject(urlParameters.dmsId);
+    else tuepShowProjects();
+
+}
+
+// Untertitel im Kopf: Projektdeskriptor in der Projektansicht, auf der Projektliste ausgeblendet
+function tuepSetSubtitle(text) {
+
+    const elemSubtitle = $('#header-subtitle');
+
+    if(isBlank(text)) {
+        elemSubtitle.addClass('hidden').html('');
+    } else {
+        elemSubtitle.removeClass('hidden').text(text);
+        document.title = documentTitle + ': ' + text;
     }
+
+}
+
+// Hinweistext in einem Container (immer als Text, nie als HTML)
+function tuepShowMessage(elemParent, text) {
+
+    elemParent.empty();
+
+    $('<div></div>').appendTo(elemParent).addClass('tuep-message').text(text);
+
+}
+
+
+
+// ---------------------------------------------------------------------------------------------------------------------------
+//  PROJEKTLISTE
+// ---------------------------------------------------------------------------------------------------------------------------
+
+function tuepShowProjects() {
+
+    tuepProject         = null;
+    urlParameters.dmsId = '';
+
+    history.replaceState(null, '', location.pathname);
+
+    $('#tuep-project').addClass('hidden');
+    $('#tuep-back, #tuep-export').addClass('hidden');
+    $('#tuep-projects').removeClass('hidden');
+
+    tuepSetSubtitle('');
+
+    const elemProjects = $('#tuep-projects');
+
+    tuepShowMessage(elemProjects, tuepLabel('loading'));
+
+    tuepLoadProjects().then(function(projects) {
+        tuepRenderProjects(elemProjects, projects);
+    }).catch(function(error) {
+        console.log(error);
+        tuepShowMessage(elemProjects, tuepLabel('loadFailed'));
+    });
+
+}
+
+function tuepRenderProjects(elemParent, projects) {
+
+    elemParent.empty();
+
+    $('<div></div>').appendTo(elemParent).addClass('tuep-title').text(tuepLabel('projectsTitle'));
+
+    if(projects.length === 0) {
+        tuepShowMessage(elemParent, tuepLabel('projectsEmpty'));
+        return;
+    }
+
+    const showPhase = !isBlank(config.projectFieldIds.phase);
+
+    const elemTable = $('<table></table>').appendTo(elemParent);
+    const elemHead  = $('<tr></tr>').appendTo($('<thead></thead>').appendTo(elemTable));
+
+    $('<th></th>').appendTo(elemHead).text(tuepLabel('projectColumn'));
+    $('<th></th>').appendTo(elemHead).text(tuepLabel('stateColumn'));
+
+    if(showPhase) $('<th></th>').appendTo(elemHead).text(tuepLabel('phaseColumn'));
+
+    const elemBody = $('<tbody></tbody>').appendTo(elemTable);
+
+    for(let project of projects) {
+
+        const elemRow = $('<tr></tr>').appendTo(elemBody)
+            .attr('data-dmsid', project.dmsId)
+            .click(function() { tuepOpenProject($(this).attr('data-dmsid')); });
+
+        $('<td></td>').appendTo(elemRow).text(project.descriptor);
+        $('<td></td>').appendTo(elemRow).text(project.state);
+
+        if(showPhase) $('<td></td>').appendTo(elemRow).text(project.phase);
+
+    }
+
+}
+
+
+
+// ---------------------------------------------------------------------------------------------------------------------------
+//  PROJEKTANSICHT
+// ---------------------------------------------------------------------------------------------------------------------------
+
+function tuepOpenProject(dmsId) {
+
+    urlParameters.dmsId = dmsId;
+
+    history.replaceState(null, '', location.pathname + '?dmsId=' + encodeURIComponent(dmsId));
+
+    $('#tuep-projects').addClass('hidden');
+    $('#tuep-project').removeClass('hidden');
+    $('#tuep-back').removeClass('hidden');
+
+    $('#tuep-head, #tuep-gates, #tuep-filters').empty();
+
+    const elemMatrix = $('#tuep-matrix');
+
+    tuepShowMessage(elemMatrix, tuepLabel('loading'));
+
+    tuepLoadProject(dmsId).then(function(project) {
+
+        tuepProject = project;
+        tuepSetSubtitle(project.descriptor);
+
+        return tuepLoadPositions(project);
+
+    }).then(function(searchRows) {
+
+        tuepToday = tuepGetToday();
+        tuepSetData(searchRows);
+        tuepRenderProject();
+
+    }).catch(function(error) {
+        console.log(error);
+        tuepShowMessage(elemMatrix, tuepLabel('loadFailed'));
+    });
+
+}
+
+function tuepRenderProject() {
+
+    tuepState.gate = '';
+
+    tuepRenderHead();
+    tuepRefresh();
+
+}
+
+// Alles neu zeichnen, was von den Filtern abhängt
+function tuepRefresh() {
+
+    tuepRenderGates();
+
+}
+
+// Kopf: Projekt, Status, nächstes Gate und die Kennzahlen
+function tuepRenderHead() {
+
+    const kpis     = tuepGetKpis(tuepRows);
+    const nextGate = tuepGetNextGate(tuepProject.gates);
+
+    const elemHead = $('#tuep-head').empty();
+    const elemInfo = $('<div></div>').appendTo(elemHead).addClass('tuep-head-info');
+
+    $('<div></div>').appendTo(elemInfo).addClass('tuep-head-project').text(tuepProject.descriptor);
+
+    const elemState = $('<div></div>').appendTo(elemInfo);
+    $('<span></span>').appendTo(elemState).addClass('tuep-head-label').text(tuepLabel('headStatus') + ': ');
+    $('<span></span>').appendTo(elemState).text(tuepProject.state);
+
+    const elemGate = $('<div></div>').appendTo(elemInfo);
+    $('<span></span>').appendTo(elemGate).addClass('tuep-head-label').text(tuepLabel('headNextGate') + ': ');
+    $('<span></span>').appendTo(elemGate).text(tuepGetNextGateText(nextGate));
+
+    const elemTiles = $('<div></div>').appendTo(elemHead).addClass('tuep-tiles');
+
+    tuepAddTile(elemTiles, tuepLabel('kpiTotal')  , kpis.total  , '', '');
+    tuepAddTile(elemTiles, tuepLabel('kpiOverdue'), kpis.overdue, '', (kpis.overdue > 0) ? 'tuep-tile-red' : '');
+    tuepAddTile(elemTiles, tuepLabel('kpiWarning', { days : config.warningDays }), kpis.warning, '', (kpis.warning > 0) ? 'tuep-tile-yellow' : '');
+
+    const released = (kpis.releasedPercent === null) ? tuepLabel('kpiNoData') : kpis.releasedPercent + ' %';
+    const detail   = tuepLabel('kpiReleasedDetail', { done : kpis.releasedDone, total : kpis.releasedTotal });
+
+    tuepAddTile(elemTiles, tuepLabel('kpiReleased'), released, detail, (kpis.releasedPercent === 100) ? 'tuep-tile-green' : '');
+    tuepAddTile(elemTiles, tuepLabel('kpiConflicts'), kpis.conflicts, '', (kpis.conflicts > 0) ? 'tuep-tile-red' : '');
+
+}
+function tuepAddTile(elemParent, label, value, detail, className) {
+
+    const elemTile = $('<div></div>').appendTo(elemParent).addClass('tuep-tile');
+
+    if(className !== '') elemTile.addClass(className);
+
+    $('<div></div>').appendTo(elemTile).addClass('tuep-tile-value').text(value);
+    $('<div></div>').appendTo(elemTile).addClass('tuep-tile-label').text(label);
+
+    if(detail !== '') $('<div></div>').appendTo(elemTile).addClass('tuep-tile-detail').text(detail);
+
+}
+function tuepGetNextGateText(gate) {
+
+    if(gate === null) return tuepLabel('headNoGate');
+
+    const days = tuepDayDiff(tuepToday, gate.date);
+
+    let when = tuepLabel('gateToday');
+
+    if(days > 0) when = tuepLabel('gateInDays'     , { days :  days });
+    if(days < 0) when = tuepLabel('gateOverdueDays', { days : -days });
+
+    return gate.key + ' ' + gate.label + ' · ' + tuepFormatDate(gate.date) + ' · ' + when;
+
+}
+
+// Gate-Leiste: geplant, erwartet und tatsächlich; Gates ohne Termin ausgegraut. Klick filtert auf die Musterstufen des Gates.
+function tuepRenderGates() {
+
+    const elemGates = $('#tuep-gates').empty();
+
+    for(let gate of tuepProject.gates) {
+
+        const stages = tuepGetGateStages(gate.key);
+
+        const elemGate = $('<div></div>').appendTo(elemGates)
+            .addClass('tuep-gate')
+            .attr('data-gate', gate.key);
+
+        if(!gate.isPlanned)                elemGate.addClass('tuep-gate-notplanned');
+        if(gate.actual !== null)           elemGate.addClass('tuep-gate-reached');
+        if(tuepState.gate === gate.key)    elemGate.addClass('tuep-gate-selected');
+
+        if(stages.length > 0) {
+            elemGate.addClass('tuep-gate-clickable')
+                .attr('title', tuepLabel('gateFilterTitle'))
+                .click(function() { tuepSetGateFilter($(this).attr('data-gate')); });
+        }
+
+        $('<div></div>').appendTo(elemGate).addClass('tuep-gate-key').text(gate.key);
+        $('<div></div>').appendTo(elemGate).addClass('tuep-gate-label').text(gate.label);
+
+        if(!gate.isPlanned) {
+            $('<div></div>').appendTo(elemGate).addClass('tuep-gate-date').text(tuepLabel('gateNotPlanned'));
+            continue;
+        }
+
+        tuepAddGateDate(elemGate, tuepLabel('gatePlanned') , gate.planned);
+        tuepAddGateDate(elemGate, tuepLabel('gateExpected'), gate.expected);
+        tuepAddGateDate(elemGate, tuepLabel('gateActual')  , gate.actual);
+
+    }
+
+}
+function tuepAddGateDate(elemGate, label, date) {
+
+    const elemDate = $('<div></div>').appendTo(elemGate).addClass('tuep-gate-date');
+
+    $('<span></span>').appendTo(elemDate).text(label);
+    $('<span></span>').appendTo(elemDate).text((date === null) ? '–' : tuepFormatDate(date));
+
+}
+
+// Musterstufen, die an das Gate gebunden sind (in der Reihenfolge der Settings)
+function tuepGetGateStages(gateKey) {
+
+    return config.stages.filter(function(stage) { return config.stageGate[stage] === gateKey; });
+
+}
+
+function tuepSetGateFilter(gateKey) {
+
+    tuepState.gate = (tuepState.gate === gateKey) ? '' : gateKey;
+
+    tuepRefresh();
 
 }
 
