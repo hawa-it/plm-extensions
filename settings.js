@@ -2987,6 +2987,11 @@ exports.menu = [
             title    : 'Requirements Editor',
             subtitle : 'Define proper product requirements',
             url      : '/editor?config=requirements&'
+        },{ // TÜP Dashboard
+            icon     : 'icon-timeline',
+            title    : 'TÜP Dashboard',
+            subtitle : 'Termine der TTM-Projekte überwachen',
+            url      : '/tuep'
         },{ // Design Reviews
             icon     : 'icon-markup',
             title    : 'Design Reviews',
