@@ -2508,6 +2508,14 @@ exports.applications = {
         }
     },
 
+    tuep : { // Termin-Überwachungs-Plan für TTM-Projekte (lesend)
+
+        labels         : {},
+        panels         : {},
+        viewerFeatures : {}
+
+    },
+
     variants : {
         workspaceItems  : {
             bomViewName : null // uses common.workspaces.items.defaultBOMView per default
@@ -2979,6 +2987,9 @@ exports.server = {
         sbom           : true,  // Service BOM Editor
         service        : true,  // Service Portal
         variants       : true,  // Variants Manager
+
+        // Applications in Development
+        tuep           : true,  // TÜP Dashboard
 
         // Administration Utitliies
         comparison         : true,  // Tenant Comparison

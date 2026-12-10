@@ -630,6 +630,7 @@ exports.applications = {
     enableBOMPin : true,  
     },
     service        : {},
+    tuep           : {},
     worklist       : {},
     variants       : {
         // workspaceItemVariants : {

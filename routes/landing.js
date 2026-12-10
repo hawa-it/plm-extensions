@@ -162,6 +162,7 @@ router.get('/pdm-explorer' , async function(req, res, next) { launch('dev/pdm-ex
 router.get('/pnd'          , async function(req, res, next) { launch('dev/pnd'          , '', 'Product Data & Processes Explorer', req, res, next); });
 router.get('/resources'    , async function(req, res, next) { launch('dev/resources'    , 'resources', 'Resource Allocation'     , req, res, next); });
 router.get('/transmittals' , async function(req, res, next) { launch('dev/transmittals' , '', 'Transmittals Client'              , req, res, next); });
+router.get('/tuep'         , async function(req, res, next) { launch('dev/tuep'         , 'tuep', 'TÜP Dashboard'                , req, res, next); });
 router.get('/worklist'     , async function(req, res, next) { launch('dev/worklist'     , 'worklist', 'Worklist'                 , req, res, next); });
 
       
