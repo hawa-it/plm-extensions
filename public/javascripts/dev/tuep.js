@@ -6,7 +6,7 @@ let tuepProject    = null;   // gewähltes Projekt: { dmsId, link, descriptor, s
 let tuepRecords    = [];     // eine Zeile je Projekt, Artikel und Musterstufe (aufbereitet)
 let tuepRows       = [];     // eine Zeile je Artikel (Pivot über die Musterstufen)
 let tuepToday      = null;   // Stichtag (Mitternacht), einmal beim Laden gesetzt
-let tuepState      = { gate : '' };   // Auswahl und Filter der Projektansicht
+let tuepState      = {};     // Auswahl und Filter der Projektansicht (tuepGetInitialState)
 
 
 $(document).ready(function() {
@@ -184,10 +184,53 @@ function tuepOpenProject(dmsId) {
 
 function tuepRenderProject() {
 
-    tuepState.gate = '';
+    tuepState = tuepGetInitialState();
 
     tuepRenderHead();
     tuepRefresh();
+
+}
+
+// Ausgangszustand beim Öffnen eines Projekts: keine Filter, Musterstufen deren Gate noch nicht erreicht ist sichtbar
+function tuepGetInitialState() {
+
+    return {
+        gate           : '',     // Gate-Filter (Schlüssel), überschreibt die Auswahl der Musterstufen
+        stage          : '',     // Filter Musterstufe, überschreibt die Auswahl der Musterstufen
+        partClass      : '',
+        changeType     : '',
+        responsible    : '',
+        supplier       : '',
+        overdue        : false,
+        conflicts      : false,
+        critical       : false,
+        search         : '',
+        stagesVisible  : tuepGetDefaultStages(),
+        selectedKey    : '',     // gewählte Matrixzeile (Artikel)
+        selectedStage  : ''      // gewählte Musterstufe der Zeile
+    };
+
+}
+
+// Standard: alle Musterstufen, deren Gate noch kein Ist-Datum hat; ohne solche alle
+function tuepGetDefaultStages() {
+
+    const stages = config.stages.filter(function(stage) {
+        const gate = tuepGetGate(config.stageGate[stage]);
+        return (gate === null || gate.actual === null);
+    });
+
+    return (stages.length > 0) ? stages : config.stages.slice();
+
+}
+
+// Musterstufen, die gerade ausgewertet und angezeigt werden: Gate-Filter, sonst Filter Musterstufe, sonst die Auswahl
+function tuepGetEffectiveStages() {
+
+    if(tuepState.gate  !== '') return tuepGetGateStages(tuepState.gate);
+    if(tuepState.stage !== '') return [tuepState.stage];
+
+    return config.stages.filter(function(stage) { return tuepState.stagesVisible.includes(stage); });
 
 }
 
@@ -195,6 +238,8 @@ function tuepRenderProject() {
 function tuepRefresh() {
 
     tuepRenderGates();
+    tuepRenderFilters();
+    tuepRenderMatrix();
 
 }
 
@@ -316,6 +361,266 @@ function tuepSetGateFilter(gateKey) {
     tuepState.gate = (tuepState.gate === gateKey) ? '' : gateKey;
 
     tuepRefresh();
+
+}
+
+
+
+// ---------------------------------------------------------------------------------------------------------------------------
+//  FILTER (Musterstufen ein- und ausblenden; die übrigen Filter folgen)
+// ---------------------------------------------------------------------------------------------------------------------------
+
+function tuepRenderFilters() {
+
+    const elemFilters = $('#tuep-filters').empty();
+
+    const elemStages = $('<div></div>').appendTo(elemFilters).addClass('tuep-filter-row');
+    const effective  = tuepGetEffectiveStages();
+    const overridden = (tuepState.gate !== '' || tuepState.stage !== '');
+
+    $('<span></span>').appendTo(elemStages).addClass('tuep-filter-label').text(tuepLabel('stagesTitle') + ':');
+
+    for(let stage of config.stages) {
+
+        const elemChip = $('<span></span>').appendTo(elemStages)
+            .addClass('tuep-chip')
+            .attr('data-stage', stage)
+            .text(stage);
+
+        if(effective.includes(stage)) elemChip.addClass('tuep-chip-selected');
+
+        if(overridden) {
+            elemChip.addClass('tuep-chip-disabled');
+        } else {
+            elemChip.click(function() { tuepToggleStage($(this).attr('data-stage')); });
+        }
+
+    }
+
+}
+
+function tuepToggleStage(stage) {
+
+    const visible = tuepState.stagesVisible;
+
+    if(visible.includes(stage)) visible.splice(visible.indexOf(stage), 1);
+    else visible.push(stage);
+
+    tuepRefresh();
+
+}
+
+
+
+// ---------------------------------------------------------------------------------------------------------------------------
+//  MATRIX
+// ---------------------------------------------------------------------------------------------------------------------------
+
+// Zeilen für die Matrix. Mit Gate- oder Stufenfilter nur Zeilen, die in den gewählten Musterstufen etwas zu tun haben.
+function tuepGetFilteredRows() {
+
+    const stages     = tuepGetEffectiveStages();
+    const overridden = (tuepState.gate !== '' || tuepState.stage !== '');
+
+    return tuepRows.filter(function(row) {
+
+        if(overridden) {
+            if(!tuepRowRecords(row, stages).some(function(record) { return record.required; })) return false;
+        }
+
+        return true;
+
+    });
+
+}
+
+// Titel eines Termins: Soll, erledigt am und was die Ampel bedeutet
+function tuepGetTermTip(label, term, due, done) {
+
+    let lines = [ label ];
+
+    if(due  !== null) lines.push(tuepLabel('tipDue' , { date : tuepFormatDate(due)  }));
+    if(done !== null) lines.push(tuepLabel('tipDone', { date : tuepFormatDate(done) }));
+
+    switch(term.color) {
+
+        case 'green':
+            if(term.delay > 0) lines.push(tuepLabel('tipDelay', { days : term.delay }));
+            break;
+
+        case 'red':
+            lines.push(tuepLabel('tipOverdue', { days : term.days }));
+            break;
+
+        case 'yellow':
+        case 'open':
+            lines.push((term.days === 0) ? tuepLabel('tipDueToday') : tuepLabel('tipDueIn', { days : term.days }));
+            break;
+
+        default:
+            lines.push((term.reason === 'notRequired') ? tuepLabel('tipNotRequired') : tuepLabel('tipNoDate'));
+
+    }
+
+    return lines.join('\n');
+
+}
+
+function tuepRenderMatrix() {
+
+    const elemMatrix = $('#tuep-matrix').empty();
+    const stages     = tuepGetEffectiveStages();
+    const rows       = tuepGetFilteredRows();
+
+    if(rows.length === 0) {
+        tuepShowMessage(elemMatrix, tuepLabel('noResults'));
+        return;
+    }
+
+    const fixedColumns = [ 'columnPosition', 'columnArticle', 'columnDescription', 'columnChangeType', 'columnPartClass', 'columnSupplier', 'columnResponsible' ];
+    const stageColumns = [ 'columnOrder', 'columnComponent', 'columnRelease', 'columnReleaseState' ];
+
+    const elemTable = $('<table></table>').appendTo(elemMatrix).addClass('tuep-table');
+    const elemHead  = $('<thead></thead>').appendTo(elemTable);
+    const elemHead1 = $('<tr></tr>').appendTo(elemHead);
+    const elemHead2 = $('<tr></tr>').appendTo(elemHead);
+
+    for(let column of fixedColumns) {
+        $('<th></th>').appendTo(elemHead1).attr('rowspan', 2).text(tuepLabel(column));
+    }
+
+    for(let stage of stages) {
+
+        const gateKey = config.stageGate[stage];
+
+        $('<th></th>').appendTo(elemHead1)
+            .addClass('tuep-stage-head')
+            .attr('colspan', stageColumns.length)
+            .text((isBlank(gateKey)) ? stage : stage + ' · ' + gateKey);
+
+        for(let column of stageColumns) {
+            $('<th></th>').appendTo(elemHead2).text(tuepLabel(column));
+        }
+
+    }
+
+    const elemBody = $('<tbody></tbody>').appendTo(elemTable);
+    const columns  = fixedColumns.length + (stages.length * stageColumns.length);
+
+    let group = null;
+
+    for(let row of rows) {
+
+        if(group !== row.group) {
+
+            group = row.group;
+
+            const elemGroup = $('<tr></tr>').appendTo(elemBody).addClass('tuep-group');
+
+            $('<td></td>').appendTo(elemGroup)
+                .addClass('table-group-title')
+                .attr('colspan', columns)
+                .text((group === '') ? tuepLabel('noGroup') : group);
+
+        }
+
+        tuepRenderMatrixRow(elemBody, row, stages);
+
+    }
+
+}
+
+function tuepRenderMatrixRow(elemBody, row, stages) {
+
+    const elemRow = $('<tr></tr>').appendTo(elemBody)
+        .addClass('tuep-row')
+        .attr('data-key', row.key);
+
+    if(row.critical)                         elemRow.addClass('tuep-row-critical');
+    if(tuepState.selectedKey === row.key)    elemRow.addClass('tuep-row-selected');
+
+    const elemPosition = $('<td></td>').appendTo(elemRow).text((row.position === null) ? '' : row.position);
+
+    if(row.critical) elemPosition.attr('title', tuepLabel('tipCritical'));
+
+    const elemArticle = $('<td></td>').appendTo(elemRow);
+
+    if(row.articleDmsId !== '') {
+        $('<span></span>').appendTo(elemArticle)
+            .addClass('tuep-link')
+            .attr('data-dmsid', row.articleDmsId)
+            .text(row.articleNumber)
+            .click(function(event) {
+                event.stopPropagation();
+                openItemByID(tuepWorkspaces.articles, $(this).attr('data-dmsid'));
+            });
+    } else {
+        elemArticle.text(row.articleNumber);
+    }
+
+    $('<td></td>').appendTo(elemRow).text(row.articleDescription);
+    $('<td></td>').appendTo(elemRow).text(row.changeType);
+    $('<td></td>').appendTo(elemRow).text(row.partClass);
+    $('<td></td>').appendTo(elemRow).text(row.suppliers.join(', '));
+    $('<td></td>').appendTo(elemRow).text(row.responsibles.join(', '));
+
+    for(let stage of stages) {
+
+        const record = row.stages[stage];
+
+        if(typeof record === 'undefined' || !record.required) {
+            for(let index = 0; index < 4; index++) {
+                $('<td></td>').appendTo(elemRow).addClass('tuep-term-neutral').attr('data-stage', stage);
+            }
+            continue;
+        }
+
+        tuepRenderTermCell(elemRow, stage, record, 'order'    , tuepLabel('columnOrder')    );
+        tuepRenderTermCell(elemRow, stage, record, 'component', tuepLabel('columnComponent'));
+        tuepRenderTermCell(elemRow, stage, record, 'release'  , tuepLabel('columnRelease')  );
+
+        const elemState = $('<td></td>').appendTo(elemRow).addClass('tuep-term-neutral').attr('data-stage', stage).text(record.releaseState);
+
+        if(record.releaseState !== '') elemState.attr('title', tuepLabel('tipReleaseState', { state : record.releaseState }));
+
+    }
+
+}
+
+// Zelle eines Termins: Soll-Datum, Farbe der Ampel, Details im Tooltip
+function tuepRenderTermCell(elemRow, stage, record, kind, label) {
+
+    const term = record[kind];
+    const info = record.status[kind];
+    const date = (term.due !== null) ? term.due : term.done;
+
+    const elemCell = $('<td></td>').appendTo(elemRow)
+        .addClass('tuep-term-' + info.color)
+        .attr('data-stage', stage)
+        .text(tuepFormatDate(date));
+
+    let tip = tuepGetTermTip(label, info, term.due, term.done);
+
+    if(kind === 'order') {
+        if(record.quantity   !== '') tip += '\n' + tuepLabel('tipQuantity', { quantity : record.quantity });
+        if(record.erpOrderNo !== '') tip += '\n' + tuepLabel('tipOrderNo', { orderNo : record.erpOrderNo });
+    }
+
+    if(kind === 'release' && record.conflict !== null) {
+
+        const gate = tuepGetGate(record.conflict.gate);
+
+        elemCell.addClass('tuep-conflict');
+
+        tip += '\n' + tuepLabel('tipConflict', {
+            due      : tuepFormatDate(term.due),
+            gate     : gate.key,
+            gateDate : tuepFormatDate(record.conflict.gateDate)
+        });
+
+    }
+
+    elemCell.attr('title', tip);
 
 }
 

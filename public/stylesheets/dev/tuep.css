@@ -113,3 +113,59 @@
 .tuep-gate-label  { font-size : 12px; margin-bottom : 6px; min-height : 30px; }
 .tuep-gate-date   { display : flex; font-size : 12px; justify-content : space-between; }
 .tuep-gate-date span:first-child { opacity : 0.7; }
+
+
+/* FILTER */
+/* ----------------------------------------------------------------------------- */
+#tuep-filters { margin-bottom : 12px; }
+.tuep-filter-row {
+    align-items   : center;
+    display       : flex;
+    flex-wrap     : wrap;
+    gap           : 8px;
+    margin-bottom : 8px;
+}
+.tuep-filter-label { font-weight : bold; margin-right : 4px; }
+.tuep-chip {
+    background    : var(--color-surface-level-3);
+    border        : 1px solid var(--color-gray-500);
+    border-radius : 14px;
+    cursor        : pointer;
+    opacity       : 0.6;
+    padding       : 3px 12px;
+}
+.tuep-chip:hover          { background : var(--color-hover-background); }
+.tuep-chip-selected       { border-color : var(--color-accent); opacity : 1; }
+.tuep-chip-disabled       { cursor : default; }
+
+
+/* MATRIX */
+/* ----------------------------------------------------------------------------- */
+.tuep-table {
+    border-collapse : collapse;
+    width           : 100%;
+}
+.tuep-table th,
+.tuep-table td {
+    padding        : 4px 8px;
+    text-align     : left;
+    vertical-align : middle;
+}
+.tuep-table th                 { white-space : nowrap; }
+.tuep-table th.tuep-stage-head { text-align : center; }
+.tuep-row                      { cursor : pointer; }
+.tuep-row:hover td             { background : var(--color-hover-background); }
+.tuep-row-selected td          { background : var(--color-hover-background); }
+.tuep-row-critical td:first-child { border-left : 4px solid var(--color-status-red); }
+.tuep-link                     { color : var(--color-accent); cursor : pointer; text-decoration : underline; }
+
+/* Ampel: grün erledigt, rot überfällig, gelb in der Vorwarnfrist. Offene und neutrale Termine bleiben ohne Farbe. */
+#tuep-matrix td.tuep-term-green  { background : var(--color-status-green);  color : #ffffff; }
+#tuep-matrix td.tuep-term-red    { background : var(--color-status-red);    color : #ffffff; }
+#tuep-matrix td.tuep-term-yellow { background : var(--color-status-yellow); color : #000000; }
+#tuep-matrix td.tuep-term-open,
+#tuep-matrix td.tuep-term-neutral { white-space : nowrap; }
+#tuep-matrix td.tuep-term-green,
+#tuep-matrix td.tuep-term-red,
+#tuep-matrix td.tuep-term-yellow  { white-space : nowrap; }
+#tuep-matrix td.tuep-conflict::after { content : '\00a0\25B2'; }
