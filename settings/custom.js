@@ -630,7 +630,13 @@ exports.applications = {
     enableBOMPin : true,  
     },
     service        : {},
-    tuep           : {},
+    tuep           : {
+        workspaceIds : {
+            projects  : 86,   // NPI Projects (TTM-Projekte)
+            positions : null, // TODO: ID des Workspace «TÜP-Positionen» eintragen, sobald er im Tenant angelegt ist
+            articles  : 79    // Articles
+        }
+    },
     worklist       : {},
     variants       : {
         // workspaceItemVariants : {

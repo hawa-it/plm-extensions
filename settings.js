@@ -2508,10 +2508,166 @@ exports.applications = {
         }
     },
 
-    tuep : { // Termin-Überwachungs-Plan für TTM-Projekte (lesend)
+    tuep : { // Termin-Überwachungs-Plan (TÜP) für TTM-Projekte, Stufe 1 (nur lesend)
 
-        labels         : {},
-        panels         : {},
+        // Workspaces. null bei projects und articles: common.workspaceIds.projects bzw. .items.
+        // positions (Workspace «TÜP-Positionen») hat keinen Standard und muss in settings/custom.js gesetzt werden.
+        workspaceIds : { projects : null, positions : null, articles : null },
+
+        // Felder des Workspace «TÜP-Positionen» (Vorschläge, Abweichungen im Tenant hier eintragen)
+        fieldIds : {
+            project       : 'PROJECT',        // TTM-Projekt (Auswahl auf Projects)
+            article       : 'ARTICLE',        // Artikel (Auswahl auf Articles)
+            position      : 'POSITION',       // Positionsnummer
+            group         : 'GROUP',          // Gruppe (Zwischenüberschrift)
+            changeType    : 'CHANGE_TYPE',    // Neu, Anpassung, Bestehend, LQ
+            partClass     : 'PART_CLASS',     // A, B, C
+            stage         : 'SAMPLE_STAGE',   // Musterstufe
+            required      : 'REQUIRED',       // Stufe für diese Position nötig
+            quantity      : 'QUANTITY',       // Menge der Musterstufe
+            responsible   : 'RESPONSIBLE',    // PL, EK, PPS, EW, AV
+            supplier      : 'SUPPLIER',       // Lieferant
+            orderDue      : 'ORDER_DUE',      // Bestellung Soll
+            orderDone     : 'ORDER_DONE',     // Bestellung erledigt am
+            componentDue  : 'COMPONENT_DUE',  // Komponente da, Soll
+            componentDone : 'COMPONENT_DONE', // Komponente da, erledigt am
+            releaseDue    : 'RELEASE_DUE',    // Freigabe Soll
+            releaseDone   : 'RELEASE_DONE',   // Freigabe erteilt am
+            releaseStatus : 'RELEASE_STATUS', // Freigabestatus
+            erpOrderNo    : 'ERP_ORDER_NO',   // Belegnummer ERP
+            critical      : 'CRITICAL',       // auf kritischem Pfad
+            comment       : 'COMMENT'         // Bemerkungen
+        },
+
+        // Abfrage der Positionen eines Projekts (POST /plm/search auf den Workspace der Positionen).
+        // type / comparator: Feldtyp und Vergleich des Filters auf das Feld PROJECT (siehe routes/plm.js, getFilterComparator).
+        // value: 'descriptor' filtert mit dem Projektdeskriptor, 'dmsId' mit der Item-ID des Projekts.
+        projectFilter : { type : 0, comparator : 'is', value : 'descriptor' },
+        pageSize      : 100,   // Positionen je Abruf (Paging)
+        maxPages      : 50,    // Obergrenze der Abrufe je Projekt
+
+        // Felder der Projektliste (Workspace Projects). phase : null = Spalte «Abschnitt» entfällt.
+        projectFieldIds : { state : 'WF_CURRENT_STATE', phase : null },
+
+        // Trennzeichen im Artikeldeskriptor zwischen Artikel-Nr. und Bezeichnung
+        articleSeparator : ' - ',
+
+        // Musterstufen (Reihenfolge der Spalten) und das Gate, vor dem die Freigabe der Stufe liegen muss
+        stages    : [ 'Muster', 'Prototyp', 'Erstmuster (Vorserie)', 'Nullserie', 'Erstserie' ],
+        stageGate : {
+            'Muster'                : 'G2',
+            'Prototyp'              : 'G4',
+            'Erstmuster (Vorserie)' : 'G5',
+            'Nullserie'             : 'G5',
+            'Erstserie'             : 'G6'
+        },
+
+        // TTM-Gates im Projekt. Felder die es im Tenant (noch) nicht gibt, bleiben null: das Gate erscheint als «nicht geplant».
+        gates : [
+            { key : 'G0', label : 'Projektstart & Kickoff PT'       , planned : null                        , expected : null                         , actual : null                       },
+            { key : 'G1', label : 'Lastenheft Review/Freigabe'       , planned : 'PLANNED_COMPLETION_GATE_1', expected : 'EXPECTED_COMPLETION_GATE_1', actual : 'ACTUAL_COMPLETION_GATE_1' },
+            { key : 'G2', label : 'Produktkonzept-Freigabe'         , planned : 'PLANNED_COMPLETION_GATE_2', expected : 'EXPECTED_COMPLETION_GATE_2', actual : 'ACTUAL_COMPLETION_GATE_2' },
+            { key : 'G3', label : 'EPH-Freigabe'                    , planned : 'PLANNED_COMPLETION_GATE_3', expected : 'EXPECTED_COMPLETION_GATE_3', actual : 'ACTUAL_COMPLETION_GATE_3' },
+            { key : 'G4', label : 'K-Freeze/Garniturendefinition'   , planned : 'PLANNED_COMPLETION_GATE_4', expected : 'EXPECTED_COMPLETION_GATE_4', actual : 'ACTUAL_COMPLETION_GATE_4' },
+            { key : 'G5', label : 'Freigabe für Erstserie'          , planned : 'PLANNED_COMPLETION_GATE_5', expected : 'EXPECTED_COMPLETION_GATE_5', actual : 'ACTUAL_COMPLETION_GATE_5' },
+            { key : 'G6', label : 'Lieferbereitschaft'              , planned : null                        , expected : null                         , actual : null                       },
+            { key : 'x' , label : 'Projektabschluss'                , planned : null                        , expected : null                         , actual : null                       }
+        ],
+
+        releasedStates        : [ 'erteilt', 'bedingt erteilt' ], // Freigabestatus, die eine Freigabe als erledigt gelten lassen
+        warningDays           : 10,                               // Vorwarnfrist in Kalendertagen (gelb)
+        projectStatesExcluded : [ 'Completed', 'Cancelled' ],     // Workflow-Status, die nicht in der Projektliste erscheinen
+
+        // Alle Texte der Oberfläche. {name} wird durch den Wert ersetzt.
+        labels : {
+            projectsTitle     : 'Aktive TTM-Projekte',
+            projectsEmpty     : 'Keine aktiven TTM-Projekte gefunden.',
+            projectColumn     : 'Projekt',
+            stateColumn       : 'Status',
+            phaseColumn       : 'Abschnitt',
+            backToProjects    : 'Projektliste',
+            loading           : 'Lade Positionen …',
+            loadFailed        : 'Die Daten konnten nicht geladen werden. Details stehen in der Browser-Konsole.',
+            errorTitle        : 'Konfigurationsfehler',
+            errorNoPositions  : 'Der Workspace «TÜP-Positionen» ist nicht eingetragen.',
+            errorNoPositionsInstruction : 'Die Workspace-ID der TÜP-Positionen muss in settings/custom.js unter applications.tuep.workspaceIds.positions gesetzt werden.',
+            kpiTotal          : 'Positionen',
+            kpiOverdue        : 'Überfällig',
+            kpiWarning        : 'Fällig in {days} Tagen',
+            kpiReleased       : 'Freigaben erteilt',
+            kpiConflicts      : 'Gate-Konflikte',
+            kpiReleasedDetail : '{done} von {total} nötigen Freigaben',
+            kpiNoData         : '–',
+            headStatus        : 'Status',
+            headNextGate      : 'Nächstes Gate',
+            headNoGate        : 'kein Gate mit Termin',
+            gateInDays        : 'in {days} Tagen',
+            gateToday         : 'heute',
+            gateOverdueDays   : '{days} Tage überfällig',
+            gatePlanned       : 'Plan',
+            gateExpected      : 'Erwartet',
+            gateActual        : 'Ist',
+            gateNotPlanned    : 'nicht geplant',
+            gateFilterTitle   : 'Klick filtert die Matrix auf die Musterstufen dieses Gates',
+            stagesTitle       : 'Musterstufen',
+            columnPosition    : 'Pos.',
+            columnArticle     : 'Artikel-Nr.',
+            columnDescription : 'Bezeichnung',
+            columnChangeType  : 'Änderungsart',
+            columnPartClass   : 'Teileklasse',
+            columnSupplier    : 'Lieferant',
+            columnResponsible : 'Verantwortung',
+            columnOrder       : 'Bestellung',
+            columnComponent   : 'Komponente',
+            columnRelease     : 'Freigabe',
+            columnReleaseState: 'Status',
+            noGroup           : 'Ohne Gruppe',
+            noResults         : 'Keine Positionen für die gewählten Filter.',
+            filterStage       : 'Musterstufe',
+            filterPartClass   : 'Teileklasse',
+            filterChangeType  : 'Änderungsart',
+            filterResponsible : 'Verantwortung',
+            filterSupplier    : 'Lieferant',
+            filterAll         : 'Alle',
+            filterOverdue     : 'nur überfällig',
+            filterConflicts   : 'nur Gate-Konflikte',
+            filterCritical    : 'nur kritisch',
+            filterSearch      : 'Artikel-Nr. oder Bezeichnung',
+            filterReset       : 'Filter zurücksetzen',
+            filterGate        : 'Gate-Filter: {gate}',
+            rowCount          : '{shown} von {total} Positionen',
+            exportCsv         : 'Export CSV',
+            exportFile        : 'TUEP_{project}.csv',
+            tipDue            : 'Soll: {date}',
+            tipDone           : 'Erledigt am: {date}',
+            tipDelay          : 'Verspätung: {days} Tage',
+            tipOverdue        : '{days} Tage überfällig',
+            tipDueIn          : 'Fällig in {days} Tagen',
+            tipDueToday       : 'Heute fällig',
+            tipNotRequired    : 'Stufe nicht nötig',
+            tipNoDate         : 'Kein Termin',
+            tipReleaseState   : 'Freigabestatus: {state}',
+            tipConflict       : 'Gate-Konflikt: Freigabe-Soll {due} liegt nach {gate} ({gateDate})',
+            tipCritical       : 'Auf kritischem Pfad',
+            tipQuantity       : 'Menge: {quantity}',
+            tipOrderNo        : 'ERP-Beleg: {orderNo}',
+            detailsHint       : 'Zeile in der Matrix anklicken, um Position und Artikel anzuzeigen.',
+            detailsPosition   : 'TÜP-Position',
+            detailsArticle    : 'Artikel',
+            critical          : 'kritisch',
+            yes               : 'Ja',
+            no                : 'Nein'
+        },
+
+        panels : {
+            insertDetails : { // Zeigt die Position (Musterstufe) und den Artikel der gewählten Matrixzeile, nur lesend
+                editable        : false,
+                singleToolbar   : 'controls',
+                toggles         : true,
+                workflowActions : false
+            }
+        },
+
         viewerFeatures : {}
 
     },
