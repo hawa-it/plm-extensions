@@ -1,10 +1,11 @@
 // TÜP Dashboard (Stufe 1, nur lesend): Termin-Überwachungs-Plan der TTM-Projekte.
+// Die Daten kommen aus den bestehenden Workspaces: Projekt und Gates aus NPI Projects, die Zeilen der Matrix sind die Artikel,
+// die im Feld «Projekt» die Projektnummer tragen. Das Soll jeder Musterstufe wird aus dem Gate-Datum berechnet (Gate minus Vorlauf).
 // Alle IDs und Texte kommen aus config (settings.js, applications.tuep). Es gibt keinen Schreibzugriff auf Fusion.
 
-let tuepWorkspaces = { projects : null, positions : null, articles : null };
-let tuepProject    = null;   // gewähltes Projekt: { dmsId, link, descriptor, state, gates }
-let tuepRecords    = [];     // eine Zeile je Projekt, Artikel und Musterstufe (aufbereitet)
-let tuepRows       = [];     // eine Zeile je Artikel (Pivot über die Musterstufen)
+let tuepWorkspaces = { projects : null, articles : null };
+let tuepProject    = null;   // gewähltes Projekt: { dmsId, link, descriptor, number, state, gates }
+let tuepRows       = [];     // eine Zeile je Artikel, mit dem Soll je Musterstufe
 let tuepToday      = null;   // Stichtag (Mitternacht), einmal beim Laden gesetzt
 let tuepState      = {};     // Auswahl und Filter der Projektansicht (tuepGetInitialState)
 
@@ -13,17 +14,16 @@ $(document).ready(function() {
 
     insertMenu();
 
-    tuepWorkspaces.projects  = config.workspaceIds.projects  || common.workspaceIds.projects;
-    tuepWorkspaces.positions = config.workspaceIds.positions;
-    tuepWorkspaces.articles  = config.workspaceIds.articles  || common.workspaceIds.items;
+    tuepWorkspaces.projects = config.workspaceIds.projects || common.workspaceIds.projects;
+    tuepWorkspaces.articles = config.workspaceIds.articles || common.workspaceIds.items;
 
     getFeatureSettings('tuep', [], function() {
 
-        if(isBlank(tuepWorkspaces.positions)) {
+        if(isBlank(config.articleFieldIds.project)) {
             showStartupError({
                 title        : tuepLabel('errorTitle'),
-                details      : tuepLabel('errorNoPositions'),
-                instructions : tuepLabel('errorNoPositionsInstruction')
+                details      : tuepLabel('errorNoProjectField'),
+                instructions : tuepLabel('errorNoProjectFieldInstruction')
             });
             return;
         }
@@ -168,7 +168,7 @@ function tuepOpenProject(dmsId) {
         tuepProject = project;
         tuepSetSubtitle(project.descriptor);
 
-        return tuepLoadPositions(project);
+        return tuepLoadArticles(project);
 
     }).then(function(searchRows) {
 
@@ -202,17 +202,12 @@ function tuepGetInitialState() {
     return {
         gate           : '',     // Gate-Filter (Schlüssel), überschreibt die Auswahl der Musterstufen
         stage          : '',     // Filter Musterstufe, überschreibt die Auswahl der Musterstufen
-        partClass      : '',
-        changeType     : '',
-        responsible    : '',
-        supplier       : '',
+        group          : '',
+        lifecycle      : '',
         overdue        : false,
-        conflicts      : false,
-        critical       : false,
         search         : '',
         stagesVisible  : tuepGetDefaultStages(),
-        selectedKey    : '',     // gewählte Matrixzeile (Artikel)
-        selectedStage  : ''      // gewählte Musterstufe der Zeile
+        selectedKey    : ''      // gewählte Matrixzeile (Artikel)
     };
 
 }
@@ -275,11 +270,9 @@ function tuepRenderHead() {
     tuepAddTile(elemTiles, tuepLabel('kpiOverdue'), kpis.overdue, '', (kpis.overdue > 0) ? 'tuep-tile-red' : '');
     tuepAddTile(elemTiles, tuepLabel('kpiWarning', { days : config.warningDays }), kpis.warning, '', (kpis.warning > 0) ? 'tuep-tile-yellow' : '');
 
-    const released = (kpis.releasedPercent === null) ? tuepLabel('kpiNoData') : kpis.releasedPercent + ' %';
-    const detail   = tuepLabel('kpiReleasedDetail', { done : kpis.releasedDone, total : kpis.releasedTotal });
+    const detail = tuepLabel('kpiGatesDetail', { done : kpis.gatesDone, total : kpis.gatesTotal });
 
-    tuepAddTile(elemTiles, tuepLabel('kpiReleased'), released, detail, (kpis.releasedPercent === 100) ? 'tuep-tile-green' : '');
-    tuepAddTile(elemTiles, tuepLabel('kpiConflicts'), kpis.conflicts, '', (kpis.conflicts > 0) ? 'tuep-tile-red' : '');
+    tuepAddTile(elemTiles, tuepLabel('kpiGates'), kpis.gatesDone, detail, '');
 
 }
 function tuepAddTile(elemParent, label, value, detail, className) {
@@ -401,23 +394,16 @@ function tuepBuildFilters() {
 
     }
 
-    // Zeile 2: Auswahlfilter, Schalter und Suche
+    // Zeile 2: Auswahlfilter, Schalter, Suche und Zähler
     const elemSelects = $('<div></div>').appendTo(elemFilters).addClass('tuep-filter-row');
 
-    tuepAddFilterSelect(elemSelects, 'stage'      , 'filterStage'      , config.stages);
-    tuepAddFilterSelect(elemSelects, 'partClass'  , 'filterPartClass'  , tuepGetFilterValues('partClass'));
-    tuepAddFilterSelect(elemSelects, 'changeType' , 'filterChangeType' , tuepGetFilterValues('changeType'));
-    tuepAddFilterSelect(elemSelects, 'responsible', 'filterResponsible', tuepGetFilterValues('responsible'));
-    tuepAddFilterSelect(elemSelects, 'supplier'   , 'filterSupplier'   , tuepGetFilterValues('supplier'));
+    tuepAddFilterSelect(elemSelects, 'stage'    , 'filterStage'    , config.stages);
+    tuepAddFilterSelect(elemSelects, 'group'    , 'filterGroup'    , tuepGetFilterValues('group'));
+    tuepAddFilterSelect(elemSelects, 'lifecycle', 'filterLifecycle', tuepGetFilterValues('lifecycle'));
 
-    // Zeile 3: Schalter, Suche, Zähler
-    const elemSwitches = $('<div></div>').appendTo(elemFilters).addClass('tuep-filter-row');
+    tuepAddFilterSwitch(elemSelects, 'overdue', 'filterOverdue');
 
-    tuepAddFilterSwitch(elemSwitches, 'overdue'  , 'filterOverdue');
-    tuepAddFilterSwitch(elemSwitches, 'conflicts', 'filterConflicts');
-    tuepAddFilterSwitch(elemSwitches, 'critical' , 'filterCritical');
-
-    $('<input></input>').appendTo(elemSwitches)
+    $('<input></input>').appendTo(elemSelects)
         .addClass('tuep-filter-search')
         .attr('type', 'text')
         .attr('id', 'tuep-filter-search')
@@ -427,30 +413,30 @@ function tuepBuildFilters() {
             tuepRefresh();
         });
 
-    $('<span></span>').appendTo(elemSwitches)
+    $('<span></span>').appendTo(elemSelects)
         .addClass('tuep-chip')
         .attr('id', 'tuep-filter-gate')
         .click(function() { tuepSetGateFilter(tuepState.gate); });
 
-    $('<span></span>').appendTo(elemSwitches)
+    $('<span></span>').appendTo(elemSelects)
         .addClass('tuep-chip')
         .attr('id', 'tuep-filter-reset')
         .text(tuepLabel('filterReset'))
         .click(function() { tuepResetFilters(); });
 
-    $('<span></span>').appendTo(elemSwitches)
+    $('<span></span>').appendTo(elemSelects)
         .addClass('tuep-filter-count')
         .attr('id', 'tuep-filter-count');
 
 }
 
-// Auswahlwerte aus den geladenen Daten, sortiert
+// Auswahlwerte aus den geladenen Zeilen, sortiert
 function tuepGetFilterValues(property) {
 
     let values = [];
 
-    for(let record of tuepRecords) {
-        if(!isBlank(record[property]) && !values.includes(record[property])) values.push(record[property]);
+    for(let row of tuepRows) {
+        if(!isBlank(row[property]) && !values.includes(row[property])) values.push(row[property]);
     }
 
     return values.sort(function(a, b) { return a.localeCompare(b, 'de', { numeric : true }); });
@@ -523,17 +509,17 @@ function tuepUpdateFilters(shownCount) {
 
 function tuepHasActiveFilters() {
 
-    return (tuepState.gate !== '' || tuepState.stage !== '' || tuepState.partClass !== '' || tuepState.changeType !== ''
-        || tuepState.responsible !== '' || tuepState.supplier !== '' || tuepState.overdue || tuepState.conflicts
-        || tuepState.critical || tuepState.search !== '');
+    return (tuepState.gate !== '' || tuepState.stage !== '' || tuepState.group !== '' || tuepState.lifecycle !== ''
+        || tuepState.overdue || tuepState.search !== '');
 
 }
 
 // Alle Filter zurücksetzen. Die Auswahl der Musterstufen und die gewählte Zeile bleiben.
 function tuepResetFilters() {
 
-    for(let key of [ 'gate', 'stage', 'partClass', 'changeType', 'responsible', 'supplier', 'search' ]) tuepState[key] = '';
-    for(let key of [ 'overdue', 'conflicts', 'critical' ]) tuepState[key] = false;
+    for(let key of [ 'gate', 'stage', 'group', 'lifecycle', 'search' ]) tuepState[key] = '';
+
+    tuepState.overdue = false;
 
     $('#tuep-filter-search').val('');
 
@@ -561,9 +547,7 @@ function tuepToggleStage(stage) {
 // ---------------------------------------------------------------------------------------------------------------------------
 
 // Zeilen für die Matrix. Alle Filter sind UND-verknüpft.
-//  Gate- oder Stufenfilter: nur Zeilen, die in diesen Musterstufen etwas zu tun haben; «überfällig» und «Gate-Konflikt»
-//  werden dann nur in diesen Stufen ausgewertet, sonst über alle Stufen (wie die Kennzahlen im Kopf).
-//  Teileklasse, Änderungsart, Verantwortung und Lieferant treffen, wenn ein Datensatz der Zeile den Wert hat.
+//  «Soll überschritten» wird bei Gate- oder Stufenfilter nur in diesen Musterstufen ausgewertet, sonst über alle (wie die Kennzahlen im Kopf).
 function tuepGetFilteredRows() {
 
     const stages     = tuepGetEffectiveStages();
@@ -573,15 +557,10 @@ function tuepGetFilteredRows() {
 
     return tuepRows.filter(function(row) {
 
-        if(overridden && !tuepRowRecords(row, stages).some(function(record) { return record.required; })) return false;
+        if(tuepState.group     !== '' && row.group     !== tuepState.group)     return false;
+        if(tuepState.lifecycle !== '' && row.lifecycle !== tuepState.lifecycle) return false;
 
-        for(let property of [ 'partClass', 'changeType', 'responsible', 'supplier' ]) {
-            if(tuepState[property] !== '' && !row.list.some(function(record) { return record[property] === tuepState[property]; })) return false;
-        }
-
-        if(tuepState.overdue   && !tuepRowIsOverdue(row, evaluated))    return false;
-        if(tuepState.conflicts && !tuepRowHasConflict(row, evaluated))  return false;
-        if(tuepState.critical  && !row.critical)                        return false;
+        if(tuepState.overdue && !tuepRowIsOverdue(row, evaluated)) return false;
 
         if(search !== '') {
             if(!(row.articleNumber + ' ' + row.articleDescription).toLowerCase().includes(search)) return false;
@@ -593,31 +572,30 @@ function tuepGetFilteredRows() {
 
 }
 
-// Titel eines Termins: Soll, erledigt am und was die Ampel bedeutet
-function tuepGetTermTip(label, term, due, done) {
+// Titel eines Soll-Termins: Stufe, Gate mit Vorlauf und was die Ampel bedeutet
+function tuepGetTermTip(stage, term) {
 
-    let lines = [ label ];
+    let lines = [ (isBlank(term.gateKey)) ? stage : stage + ' · ' + term.gateKey ];
 
-    if(due  !== null) lines.push(tuepLabel('tipDue' , { date : tuepFormatDate(due)  }));
-    if(done !== null) lines.push(tuepLabel('tipDone', { date : tuepFormatDate(done) }));
+    if(term.due !== null) {
+        lines.push(tuepLabel('tipDue', { date : tuepFormatDate(term.due) }));
+        lines.push(tuepLabel('tipLead', { gate : term.gateKey, gateDate : tuepFormatDate(term.gateDate), days : term.lead }));
+    }
 
-    switch(term.color) {
-
-        case 'green':
-            if(term.delay > 0) lines.push(tuepLabel('tipDelay', { days : term.delay }));
-            break;
+    switch(term.status.color) {
 
         case 'red':
-            lines.push(tuepLabel('tipOverdue', { days : term.days }));
+            lines.push(tuepLabel('tipOverdue', { days : term.status.days }));
             break;
 
         case 'yellow':
         case 'open':
-            lines.push((term.days === 0) ? tuepLabel('tipDueToday') : tuepLabel('tipDueIn', { days : term.days }));
+            lines.push((term.status.days === 0) ? tuepLabel('tipDueToday') : tuepLabel('tipDueIn', { days : term.status.days }));
             break;
 
         default:
-            lines.push((term.reason === 'notRequired') ? tuepLabel('tipNotRequired') : tuepLabel('tipNoDate'));
+            if(term.status.reason === 'reached') lines.push(tuepLabel('tipReached', { gate : term.gateKey, date : tuepFormatDate(term.status.date) }));
+            else lines.push(tuepLabel('tipNoDate'));
 
     }
 
@@ -635,35 +613,27 @@ function tuepRenderMatrix(rows) {
         return;
     }
 
-    const fixedColumns = [ 'columnPosition', 'columnArticle', 'columnDescription', 'columnChangeType', 'columnPartClass', 'columnSupplier', 'columnResponsible' ];
-    const stageColumns = [ 'columnOrder', 'columnComponent', 'columnRelease', 'columnReleaseState' ];
+    const fixedColumns = [ 'columnArticle', 'columnDescription', 'columnGroup', 'columnLifecycle' ];
 
     const elemTable = $('<table></table>').appendTo(elemMatrix).addClass('tuep-table');
-    const elemHead  = $('<thead></thead>').appendTo(elemTable);
-    const elemHead1 = $('<tr></tr>').appendTo(elemHead);
-    const elemHead2 = $('<tr></tr>').appendTo(elemHead);
+    const elemHead  = $('<tr></tr>').appendTo($('<thead></thead>').appendTo(elemTable));
 
     for(let column of fixedColumns) {
-        $('<th></th>').appendTo(elemHead1).attr('rowspan', 2).text(tuepLabel(column));
+        $('<th></th>').appendTo(elemHead).text(tuepLabel(column));
     }
 
     for(let stage of stages) {
 
         const gateKey = config.stageGate[stage];
 
-        $('<th></th>').appendTo(elemHead1)
+        $('<th></th>').appendTo(elemHead)
             .addClass('tuep-stage-head')
-            .attr('colspan', stageColumns.length)
             .text((isBlank(gateKey)) ? stage : stage + ' · ' + gateKey);
-
-        for(let column of stageColumns) {
-            $('<th></th>').appendTo(elemHead2).text(tuepLabel(column));
-        }
 
     }
 
     const elemBody = $('<tbody></tbody>').appendTo(elemTable);
-    const columns  = fixedColumns.length + (stages.length * stageColumns.length);
+    const columns  = fixedColumns.length + stages.length;
 
     let group = null;
 
@@ -693,95 +663,36 @@ function tuepRenderMatrixRow(elemBody, row, stages) {
     const elemRow = $('<tr></tr>').appendTo(elemBody)
         .addClass('tuep-row')
         .attr('data-key', row.key)
-        .click(function(event) {
-            tuepSelectRow($(this).attr('data-key'), $(event.target).closest('td').attr('data-stage'));
-        });
+        .click(function() { tuepSelectRow($(this).attr('data-key')); });
 
-    if(row.critical)                         elemRow.addClass('tuep-row-critical');
-    if(tuepState.selectedKey === row.key)    elemRow.addClass('tuep-row-selected');
-
-    const elemPosition = $('<td></td>').appendTo(elemRow).text((row.position === null) ? '' : row.position);
-
-    if(row.critical) elemPosition.attr('title', tuepLabel('tipCritical'));
+    if(tuepState.selectedKey === row.key) elemRow.addClass('tuep-row-selected');
 
     const elemArticle = $('<td></td>').appendTo(elemRow);
 
-    if(row.articleDmsId !== '') {
-        $('<span></span>').appendTo(elemArticle)
-            .addClass('tuep-link')
-            .attr('data-dmsid', row.articleDmsId)
-            .text(row.articleNumber)
-            .click(function(event) {
-                event.stopPropagation();
-                openItemByID(tuepWorkspaces.articles, $(this).attr('data-dmsid'));
-            });
-    } else {
-        elemArticle.text(row.articleNumber);
-    }
+    $('<span></span>').appendTo(elemArticle)
+        .addClass('tuep-link')
+        .attr('data-dmsid', row.articleDmsId)
+        .text(row.articleNumber)
+        .click(function(event) {
+            event.stopPropagation();
+            openItemByID(tuepWorkspaces.articles, $(this).attr('data-dmsid'));
+        });
 
     $('<td></td>').appendTo(elemRow).text(row.articleDescription);
-    $('<td></td>').appendTo(elemRow).text(row.changeType);
-    $('<td></td>').appendTo(elemRow).text(row.partClass);
-    $('<td></td>').appendTo(elemRow).text(row.suppliers.join(', '));
-    $('<td></td>').appendTo(elemRow).text(row.responsibles.join(', '));
+    $('<td></td>').appendTo(elemRow).text(row.group);
+    $('<td></td>').appendTo(elemRow).text(row.lifecycle);
 
     for(let stage of stages) {
 
-        const record = row.stages[stage];
+        const term = row.stages[stage];
 
-        if(typeof record === 'undefined' || !record.required) {
-            for(let index = 0; index < 4; index++) {
-                $('<td></td>').appendTo(elemRow).addClass('tuep-term-neutral').attr('data-stage', stage);
-            }
-            continue;
-        }
-
-        tuepRenderTermCell(elemRow, stage, record, 'order'    , tuepLabel('columnOrder')    );
-        tuepRenderTermCell(elemRow, stage, record, 'component', tuepLabel('columnComponent'));
-        tuepRenderTermCell(elemRow, stage, record, 'release'  , tuepLabel('columnRelease')  );
-
-        const elemState = $('<td></td>').appendTo(elemRow).addClass('tuep-term-neutral').attr('data-stage', stage).text(record.releaseState);
-
-        if(record.releaseState !== '') elemState.attr('title', tuepLabel('tipReleaseState', { state : record.releaseState }));
+        $('<td></td>').appendTo(elemRow)
+            .addClass('tuep-term-' + term.status.color)
+            .attr('data-stage', stage)
+            .attr('title', tuepGetTermTip(stage, term))
+            .text(tuepFormatDate(term.due));
 
     }
-
-}
-
-// Zelle eines Termins: Soll-Datum, Farbe der Ampel, Details im Tooltip
-function tuepRenderTermCell(elemRow, stage, record, kind, label) {
-
-    const term = record[kind];
-    const info = record.status[kind];
-    const date = (term.due !== null) ? term.due : term.done;
-
-    const elemCell = $('<td></td>').appendTo(elemRow)
-        .addClass('tuep-term-' + info.color)
-        .attr('data-stage', stage)
-        .text(tuepFormatDate(date));
-
-    let tip = tuepGetTermTip(label, info, term.due, term.done);
-
-    if(kind === 'order') {
-        if(record.quantity   !== '') tip += '\n' + tuepLabel('tipQuantity', { quantity : record.quantity });
-        if(record.erpOrderNo !== '') tip += '\n' + tuepLabel('tipOrderNo', { orderNo : record.erpOrderNo });
-    }
-
-    if(kind === 'release' && record.conflict !== null) {
-
-        const gate = tuepGetGate(record.conflict.gate);
-
-        elemCell.addClass('tuep-conflict');
-
-        tip += '\n' + tuepLabel('tipConflict', {
-            due      : tuepFormatDate(term.due),
-            gate     : gate.key,
-            gateDate : tuepFormatDate(record.conflict.gateDate)
-        });
-
-    }
-
-    elemCell.attr('title', tip);
 
 }
 
@@ -859,6 +770,13 @@ function tuepDayDiff(from, to) {
 
 }
 
+// Datum um eine Anzahl Kalendertage verschieben (negativ: zurück)
+function tuepAddDays(date, days) {
+
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+
+}
+
 
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -889,43 +807,6 @@ function tuepFieldText(row, fieldId) {
 
 }
 
-function tuepFieldDate(row, fieldId) {
-
-    const data = tuepFieldData(row, fieldId);
-
-    return tuepParseDate(data.value) || tuepParseDate(data.displayValue);
-
-}
-
-function tuepFieldFlag(row, fieldId) {
-
-    const data = tuepFieldData(row, fieldId);
-
-    for(let value of [data.value, data.displayValue]) {
-        if(['true', '1', 'yes', 'ja', 'y', 'x'].includes(String(value).trim().toLowerCase())) return true;
-    }
-
-    return false;
-
-}
-
-// Item-ID aus dem Wert eines Verknüpfungsfeldes (reine Zahl, API-Link oder Objekt), sonst ''
-function tuepLinkId(value) {
-
-    if(value === null || typeof value === 'undefined') return '';
-
-    if(typeof value === 'object') value = value.dmsId || value.link || '';
-
-    const text = String(value).trim();
-
-    if(/^\d+$/.test(text)) return text;
-
-    const match = text.match(/\/items\/(\d+)/);
-
-    return (match === null) ? '' : match[1];
-
-}
-
 // Artikeldeskriptor in Artikel-Nr. und Bezeichnung trennen
 function tuepSplitArticle(descriptor) {
 
@@ -935,6 +816,21 @@ function tuepSplitArticle(descriptor) {
     if(index < 0) return [descriptor, ''];
 
     return [descriptor.substring(0, index), descriptor.substring(index + separator.length)];
+
+}
+
+// Projektnummer aus dem Projektdeskriptor (projectNumberPattern), ohne Treffer der ganze Deskriptor
+function tuepGetProjectNumber(descriptor) {
+
+    let match = null;
+
+    try {
+        match = descriptor.match(new RegExp(config.projectNumberPattern));
+    } catch(error) {
+        console.log('!! tuep: projectNumberPattern ist kein gültiger regulärer Ausdruck.');
+    }
+
+    return (match === null) ? descriptor : match[0];
 
 }
 
@@ -971,7 +867,7 @@ function tuepSearchAll(params) {
                 if(page.length < config.pageSize) {
                     resolve(rows);
                 } else if(pageNo >= config.maxPages) {
-                    console.log('!! tuep: Abbruch nach ' + config.maxPages + ' Seiten, es kann Positionen fehlen (settings: maxPages).');
+                    console.log('!! tuep: Abbruch nach ' + config.maxPages + ' Seiten, es können Artikel fehlen (settings: maxPages).');
                     resolve(rows);
                 } else {
                     loadPage(pageNo + 1);
@@ -1006,6 +902,7 @@ function tuepLoadProject(dmsId) {
                 dmsId      : dmsId,
                 link       : '/api/v3/workspaces/' + tuepWorkspaces.projects + '/items/' + dmsId,
                 descriptor : response.data.title,
+                number     : tuepGetProjectNumber(response.data.title),
                 state      : state,
                 gates      : tuepGetGates(response.data.sections)
             });
@@ -1016,12 +913,12 @@ function tuepLoadProject(dmsId) {
 
 }
 
-// Felder der TÜP-Positionen: alle in den Settings eingetragenen Feld-IDs
-function tuepGetPositionFields() {
+// Felder der Artikelabfrage: Deskriptor und die in den Settings eingetragenen Felder
+function tuepGetArticleFields() {
 
-    let result = [];
+    let result = [ 'DESCRIPTOR' ];
 
-    for(let fieldId of Object.values(config.fieldIds)) {
+    for(let fieldId of Object.values(config.articleFieldIds)) {
         if(!isBlank(fieldId) && !result.includes(fieldId)) result.push(fieldId);
     }
 
@@ -1029,24 +926,27 @@ function tuepGetPositionFields() {
 
 }
 
-// Eine gefilterte Abfrage nach dem Projekt, mit Paging (keine Einzelabfragen je Position oder Artikel)
-function tuepLoadPositions(project) {
+// Eine gefilterte Abfrage der Artikel mit der Projektnummer, mit Paging (keine Einzelabfragen je Artikel)
+function tuepLoadArticles(project) {
 
     const filter = config.projectFilter;
 
-    const params = {
-        wsId   : tuepWorkspaces.positions,
-        fields : tuepGetPositionFields(),
-        sort   : [ config.fieldIds.position ],
+    let value = project.number;
+
+    if(filter.value === 'descriptor') value = project.descriptor;
+    if(filter.value === 'dmsId'     ) value = project.dmsId;
+
+    return tuepSearchAll({
+        wsId   : tuepWorkspaces.articles,
+        fields : tuepGetArticleFields(),
+        sort   : [ 'DESCRIPTOR' ],
         filter : [{
-            field      : config.fieldIds.project,
+            field      : config.articleFieldIds.project,
             type       : filter.type,
             comparator : filter.comparator,
-            value      : (filter.value === 'dmsId') ? project.dmsId : project.descriptor
+            value      : value
         }]
-    };
-
-    return tuepSearchAll(params);
+    });
 
 }
 
@@ -1109,7 +1009,7 @@ function tuepGetGates(sections) {
             planned  : planned,
             expected : expected,
             actual   : actual,
-            date     : expected || planned,   // massgebend für den Gate-Bezug: erwartet, sonst geplant
+            date     : expected || planned,   // massgebend für das Soll: erwartet, sonst geplant
             isPlanned: (planned !== null || expected !== null || actual !== null)
         });
 
@@ -1151,235 +1051,111 @@ function tuepGetNextGate(gates) {
 
 
 // ---------------------------------------------------------------------------------------------------------------------------
-//  AMPEL JE TERMIN
-//    grün    erledigt (Freigabe: zusätzlich Status erteilt oder bedingt erteilt)
-//    rot     Soll vor heute und nicht erledigt
+//  SOLL UND AMPEL JE MUSTERSTUFE
+//    Soll = Gate-Datum (erwartet, sonst geplant) minus Vorlauf in Kalendertagen (settings: leadDays).
+//    Es gibt noch keine Ist-Daten je Artikel und Stufe, die Ampel sagt deshalb nur, wo das Soll in der Zeit steht:
+//    rot     Soll vor heute (das Gate ist noch nicht erreicht)
 //    gelb    Soll innerhalb der Vorwarnfrist (warningDays Kalendertage, heute eingeschlossen)
 //    open    Soll liegt später, keine Warnung
-//    neutral kein Soll-Datum oder Stufe nicht nötig
+//    neutral das Gate ist erreicht (Ist-Datum) oder es gibt keinen Gate-Termin, damit kein Soll
 // ---------------------------------------------------------------------------------------------------------------------------
 
-function tuepGetTermStatus(due, done, required, completed) {
+// Vorlauf in Tagen für eine Musterstufe: Wert der Klasse des Artikels, sonst der Standard, sonst 0
+function tuepGetLeadDays(leadClass, stage) {
 
-    if(!required) return { color : 'neutral', reason : 'notRequired' };
+    const byClass = config.leadDays.byClass;
 
-    if(completed) {
+    if(!isBlank(leadClass) && byClass.hasOwnProperty(leadClass) && byClass[leadClass].hasOwnProperty(stage)) return byClass[leadClass][stage];
 
-        const delay = (due !== null && done !== null) ? tuepDayDiff(due, done) : 0;
+    const standard = config.leadDays.default;
 
-        return { color : 'green', delay : (delay > 0) ? delay : 0 };
+    return standard.hasOwnProperty(stage) ? standard[stage] : 0;
 
-    }
+}
+
+function tuepGetTermStatus(due, gate) {
+
+    if(gate !== null && gate.actual !== null) return { color : 'neutral', reason : 'reached', date : gate.actual };
 
     if(due === null) return { color : 'neutral', reason : 'noDate' };
 
     const days = tuepDayDiff(tuepToday, due);
 
-    if(days < 0                     ) return { color : 'red'   , days : -days };
-    if(days <= config.warningDays   ) return { color : 'yellow', days : days  };
+    if(days < 0                   ) return { color : 'red'   , days : -days };
+    if(days <= config.warningDays ) return { color : 'yellow', days : days  };
 
     return { color : 'open', days : days };
 
 }
 
-// Aus einer Zeile des Workspace «TÜP-Positionen» einen Datensatz machen, inklusive Ampeln und Gate-Konflikt
-function tuepBuildRecord(row) {
+// Soll einer Musterstufe für einen Artikel: { gateKey, gateDate, lead, due, status }
+function tuepBuildTerm(leadClass, stage) {
 
-    const f = config.fieldIds;
+    const gateKey = config.stageGate[stage];
+    const gate    = tuepGetGate(gateKey);
+    const lead    = tuepGetLeadDays(leadClass, stage);
+    const due     = (gate !== null && gate.date !== null) ? tuepAddDays(gate.date, -lead) : null;
 
-    const articleData  = tuepFieldData(row, f.article);
-    const descriptor   = tuepFieldText(row, f.article);
-    const articleParts = tuepSplitArticle(descriptor);
-
-    const position = Number(tuepFieldText(row, f.position));
-
-    let record = {
-        dmsId              : String(row.dmsId),
-        link               : '/api/v3/workspaces/' + tuepWorkspaces.positions + '/items/' + row.dmsId,
-        articleDmsId       : tuepLinkId(articleData.value),
-        articleNumber      : articleParts[0],
-        articleDescription : articleParts[1],
-        position           : (isNaN(position) || tuepFieldText(row, f.position) === '') ? null : position,
-        group              : tuepFieldText(row, f.group),
-        changeType         : tuepFieldText(row, f.changeType),
-        partClass          : tuepFieldText(row, f.partClass),
-        stage              : tuepFieldText(row, f.stage),
-        required           : tuepFieldFlag(row, f.required),
-        quantity           : tuepFieldText(row, f.quantity),
-        responsible        : tuepFieldText(row, f.responsible),
-        supplier           : tuepFieldText(row, f.supplier),
-        erpOrderNo         : tuepFieldText(row, f.erpOrderNo),
-        critical           : tuepFieldFlag(row, f.critical),
-        comment            : tuepFieldText(row, f.comment),
-        releaseState       : tuepFieldText(row, f.releaseStatus),
-        order              : { due : tuepFieldDate(row, f.orderDue)    , done : tuepFieldDate(row, f.orderDone)     },
-        component          : { due : tuepFieldDate(row, f.componentDue), done : tuepFieldDate(row, f.componentDone) },
-        release            : { due : tuepFieldDate(row, f.releaseDue)  , done : tuepFieldDate(row, f.releaseDone)   }
+    return {
+        gateKey  : gateKey,
+        gateDate : (gate === null) ? null : gate.date,
+        lead     : lead,
+        due      : due,
+        status   : tuepGetTermStatus(due, gate)
     };
-
-    record.articleKey = (record.articleDmsId !== '') ? record.articleDmsId : descriptor;
-
-    tuepSetRecordStatus(record);
-
-    return record;
-
-}
-
-// Ampel je Termin und Gate-Konflikt (Freigabe-Soll nach dem Gate-Datum der Musterstufe)
-function tuepSetRecordStatus(record) {
-
-    const released = config.releasedStates.includes(record.releaseState);
-
-    record.status = {
-        order     : tuepGetTermStatus(record.order.due    , record.order.done    , record.required, record.order.done     !== null),
-        component : tuepGetTermStatus(record.component.due, record.component.done, record.required, record.component.done !== null),
-        release   : tuepGetTermStatus(record.release.due  , record.release.done  , record.required, record.release.done   !== null && released)
-    };
-
-    record.isOverdue = false;
-    record.isWarning = false;
-
-    for(let term of Object.values(record.status)) {
-        if(term.color === 'red'   ) record.isOverdue = true;
-        if(term.color === 'yellow') record.isWarning = true;
-    }
-
-    record.conflict = null;
-
-    const gate = tuepGetGate(config.stageGate[record.stage]);
-
-    if(record.required && gate !== null && gate.date !== null && record.release.due !== null) {
-        if(record.release.due.getTime() > gate.date.getTime()) {
-            record.conflict = { gate : gate.key, gateDate : gate.date };
-        }
-    }
 
 }
 
 
 
 // ---------------------------------------------------------------------------------------------------------------------------
-//  PIVOT UND KENNZAHLEN
+//  ZEILEN UND KENNZAHLEN
 // ---------------------------------------------------------------------------------------------------------------------------
 
-// Zeilen der Suche in Datensätze und Matrixzeilen (eine je Artikel) umwandeln
+// Zeilen der Artikelabfrage in Matrixzeilen (eine je Artikel) umwandeln und sortieren
 function tuepSetData(searchRows) {
 
-    tuepRecords = [];
+    const f = config.articleFieldIds;
 
-    let ignored = 0;
+    let rows = [];
 
     for(let searchRow of searchRows) {
 
-        const record = tuepBuildRecord(searchRow);
+        const descriptor = tuepFieldText(searchRow, 'DESCRIPTOR');
+        const parts      = tuepSplitArticle(descriptor);
+        const leadClass  = tuepFieldText(searchRow, f.leadClass);
 
-        if(!config.stages.includes(record.stage)) {
-            ignored++;
-            continue;
-        }
+        let row = {
+            key                : String(searchRow.dmsId),
+            articleDmsId       : String(searchRow.dmsId),
+            articleNumber      : parts[0],
+            articleDescription : parts[1],
+            group              : tuepFieldText(searchRow, f.group),
+            lifecycle          : tuepFieldText(searchRow, f.lifecycle),
+            leadClass          : leadClass,
+            stages             : {}
+        };
 
-        tuepRecords.push(record);
+        for(let stage of config.stages) row.stages[stage] = tuepBuildTerm(leadClass, stage);
+
+        rows.push(row);
 
     }
 
-    if(ignored > 0) console.log('!! tuep: ' + ignored + ' Position(en) mit unbekannter Musterstufe ignoriert (settings: stages).');
-
-    tuepRows = tuepBuildRows(tuepRecords);
+    tuepRows = tuepSortRows(rows);
 
 }
 
-function tuepFirstValue(records, property) {
-
-    for(let record of records) {
-        if(!isBlank(record[property])) return record[property];
-    }
-
-    return '';
-
-}
-
-function tuepUniqueValues(records, property) {
-
-    let result = [];
-
-    for(let record of records) {
-        if(!isBlank(record[property]) && !result.includes(record[property])) result.push(record[property]);
-    }
-
-    return result;
-
-}
-
-// Eine Zeile je Artikel. Die Datensätze liegen je Musterstufe unter row.stages[stage].
-function tuepBuildRows(records) {
-
-    let rows   = [];
-    let byKey  = {};
-    let sorted = records.slice().sort(function(a, b) {
-        return config.stages.indexOf(a.stage) - config.stages.indexOf(b.stage);
-    });
-
-    for(let record of sorted) {
-
-        if(!byKey.hasOwnProperty(record.articleKey)) {
-            byKey[record.articleKey] = { key : record.articleKey, list : [], stages : {} };
-            rows.push(byKey[record.articleKey]);
-        }
-
-        const row = byKey[record.articleKey];
-
-        row.list.push(record);
-        row.stages[record.stage] = record;
-
-    }
-
-    for(let row of rows) {
-
-        const first = row.list[0];
-
-        row.articleDmsId       = tuepFirstValue(row.list, 'articleDmsId');
-        row.articleNumber      = first.articleNumber;
-        row.articleDescription = first.articleDescription;
-        row.position           = (first.position !== null) ? first.position : null;
-        row.group              = tuepFirstValue(row.list, 'group');
-        row.changeType         = tuepFirstValue(row.list, 'changeType');
-        row.partClass          = tuepFirstValue(row.list, 'partClass');
-        row.suppliers          = tuepUniqueValues(row.list, 'supplier');
-        row.responsibles       = tuepUniqueValues(row.list, 'responsible');
-        row.critical           = row.list.some(function(record) { return record.critical; });
-
-        for(let record of row.list) {
-            if(row.position === null && record.position !== null) row.position = record.position;
-        }
-
-    }
-
-    return tuepSortRows(rows);
-
-}
-
-// Gruppen nach ihrer kleinsten Positionsnummer (ohne Gruppe zuletzt), innerhalb der Gruppe nach Position und Artikel-Nr.
+// Gruppen alphabetisch (ohne Gruppe zuletzt), innerhalb der Gruppe nach Artikel-Nr.
 function tuepSortRows(rows) {
-
-    const rank = function(value) { return (value === null) ? Number.MAX_SAFE_INTEGER : value; };
-
-    let groupRank = {};
-
-    for(let row of rows) {
-        const current = groupRank.hasOwnProperty(row.group) ? groupRank[row.group] : Number.MAX_SAFE_INTEGER;
-        groupRank[row.group] = Math.min(current, rank(row.position));
-    }
 
     return rows.slice().sort(function(a, b) {
 
         if(a.group !== b.group) {
             if(a.group === '') return 1;
             if(b.group === '') return -1;
-            if(groupRank[a.group] !== groupRank[b.group]) return groupRank[a.group] - groupRank[b.group];
             return a.group.localeCompare(b.group, 'de');
         }
-
-        if(rank(a.position) !== rank(b.position)) return rank(a.position) - rank(b.position);
 
         return a.articleNumber.localeCompare(b.articleNumber, 'de', { numeric : true });
 
@@ -1387,43 +1163,35 @@ function tuepSortRows(rows) {
 
 }
 
-// Datensätze einer Zeile für die angegebenen Musterstufen
-function tuepRowRecords(row, stages) {
-
-    return row.list.filter(function(record) { return stages.includes(record.stage); });
-
-}
-
-// Zeilenmerkmale für die Filter und Kennzahlen, ausgewertet über die angegebenen Musterstufen
-function tuepRowIsOverdue (row, stages) { return tuepRowRecords(row, stages).some(function(record) { return record.isOverdue; }); }
-function tuepRowIsWarning (row, stages) { return !tuepRowIsOverdue(row, stages) && tuepRowRecords(row, stages).some(function(record) { return record.isWarning; }); }
-function tuepRowHasConflict(row, stages) { return tuepRowRecords(row, stages).some(function(record) { return record.conflict !== null; }); }
+// Zeilenmerkmale für Filter und Kennzahlen, ausgewertet über die angegebenen Musterstufen
+function tuepRowIsOverdue(row, stages) { return stages.some(function(stage) { return row.stages[stage].status.color === 'red'; }); }
+function tuepRowIsWarning(row, stages) { return !tuepRowIsOverdue(row, stages) && stages.some(function(stage) { return row.stages[stage].status.color === 'yellow'; }); }
 
 // Kennzahlen im Kopf (über alle Musterstufen):
-//  total     Zeilen (Artikel)
-//  overdue   Zeilen mit mindestens einem roten Termin
-//  warning   Zeilen mit gelbem, aber ohne roten Termin
-//  released  Freigaben erteilt: erledigte von allen nötigen Freigaben (Datensätze mit REQUIRED)
-//  conflicts Zeilen mit mindestens einem Gate-Konflikt
+//  total      Zeilen (Artikel)
+//  overdue    Zeilen mit mindestens einem roten Soll
+//  warning    Zeilen mit gelbem, aber ohne rotes Soll
+//  gatesDone  Gates mit Ist-Datum, gatesTotal: Gates mit mindestens einem Termin
 function tuepGetKpis(rows) {
 
-    let kpis = { total : rows.length, overdue : 0, warning : 0, conflicts : 0, releasedDone : 0, releasedTotal : 0, releasedPercent : null };
+    let kpis = { total : rows.length, overdue : 0, warning : 0, gatesDone : 0, gatesTotal : 0 };
 
     for(let row of rows) {
 
-        if(tuepRowIsOverdue(row, config.stages))    kpis.overdue++;
-        if(tuepRowIsWarning(row, config.stages))    kpis.warning++;
-        if(tuepRowHasConflict(row, config.stages))  kpis.conflicts++;
-
-        for(let record of row.list) {
-            if(!record.required) continue;
-            kpis.releasedTotal++;
-            if(record.status.release.color === 'green') kpis.releasedDone++;
-        }
+        if(tuepRowIsOverdue(row, config.stages)) kpis.overdue++;
+        if(tuepRowIsWarning(row, config.stages)) kpis.warning++;
 
     }
 
-    if(kpis.releasedTotal > 0) kpis.releasedPercent = Math.round(100 * kpis.releasedDone / kpis.releasedTotal);
+    for(let gate of tuepProject.gates) {
+
+        if(!gate.isPlanned) continue;
+
+        kpis.gatesTotal++;
+
+        if(gate.actual !== null) kpis.gatesDone++;
+
+    }
 
     return kpis;
 
@@ -1445,25 +1213,11 @@ function tuepGetRow(key) {
 
 }
 
-// Zeile wählen. Die Musterstufe ist die angeklickte, sonst die erste nötige der angezeigten Stufen, sonst die erste vorhandene.
-function tuepSelectRow(key, stage) {
+function tuepSelectRow(key) {
 
-    const row = tuepGetRow(key);
+    if(tuepGetRow(key) === null) return;
 
-    if(row === null) return;
-
-    let selected = (!isBlank(stage) && typeof row.stages[stage] !== 'undefined') ? stage : '';
-
-    if(selected === '') {
-
-        const shown = tuepRowRecords(row, tuepGetEffectiveStages()).filter(function(record) { return record.required; });
-
-        selected = (shown.length > 0) ? shown[0].stage : row.list[0].stage;
-
-    }
-
-    tuepState.selectedKey   = key;
-    tuepState.selectedStage = selected;
+    tuepState.selectedKey = key;
 
     $('#tuep-matrix tr.tuep-row').removeClass('tuep-row-selected').filter(function() {
         return $(this).attr('data-key') === key;
@@ -1473,11 +1227,10 @@ function tuepSelectRow(key, stage) {
 
 }
 
-// Rechte Seite: Musterstufen der gewählten Zeile, darunter die Details der Position und des Artikels
+// Rechte Seite: das Soll der gewählten Zeile je Musterstufe, darunter die Details des Artikels
 function tuepRenderSide() {
 
     const elemStages  = $('#tuep-stages').empty();
-    const elemDetails = $('#tuep-details').empty();
     const elemArticle = $('#tuep-article').empty();
 
     const row = tuepGetRow(tuepState.selectedKey);
@@ -1489,30 +1242,23 @@ function tuepRenderSide() {
 
     $('<div></div>').appendTo(elemStages).addClass('tuep-side-title').text(row.articleNumber + ' – ' + row.articleDescription);
 
-    const elemChips = $('<div></div>').appendTo(elemStages).addClass('tuep-filter-row');
+    const elemTable = $('<table></table>').appendTo(elemStages).addClass('tuep-side-stages');
 
-    for(let record of row.list) {
+    for(let stage of config.stages) {
 
-        const elemChip = $('<span></span>').appendTo(elemChips)
-            .addClass('tuep-chip')
-            .attr('data-stage', record.stage)
-            .text(record.stage)
-            .click(function() {
-                tuepState.selectedStage = $(this).attr('data-stage');
-                tuepRenderSide();
-            });
+        const term = row.stages[stage];
 
-        if(record.stage === tuepState.selectedStage) elemChip.addClass('tuep-chip-selected');
+        const elemLine = $('<tr></tr>').appendTo(elemTable);
+
+        $('<td></td>').appendTo(elemLine).text((isBlank(term.gateKey)) ? stage : stage + ' · ' + term.gateKey);
+        $('<td></td>').appendTo(elemLine)
+            .addClass('tuep-term-' + term.status.color)
+            .attr('title', tuepGetTermTip(stage, term))
+            .text(tuepFormatDate(term.due));
 
     }
 
-    const record = row.stages[tuepState.selectedStage];
-
-    insertDetails(record.link, tuepGetDetailsParams('tuep-details', tuepLabel('detailsPosition')));
-
-    if(row.articleDmsId !== '') {
-        insertDetails('/api/v3/workspaces/' + tuepWorkspaces.articles + '/items/' + row.articleDmsId, tuepGetDetailsParams('tuep-article', tuepLabel('detailsArticle')));
-    }
+    insertDetails('/api/v3/workspaces/' + tuepWorkspaces.articles + '/items/' + row.articleDmsId, tuepGetDetailsParams('tuep-article', tuepLabel('detailsArticle')));
 
 }
 
@@ -1561,46 +1307,23 @@ function tuepExportCsv() {
 function tuepBuildCsv(rows, stages) {
 
     let lines   = [];
-    let headers = [ 'columnGroup', 'columnPosition', 'columnArticle', 'columnDescription', 'columnChangeType', 'columnPartClass', 'columnSupplier', 'columnResponsible', 'columnCritical' ].map(function(key) { return tuepLabel(key); });
+    let headers = [ 'columnArticle', 'columnDescription', 'columnGroup', 'columnLifecycle' ].map(function(key) { return tuepLabel(key); });
 
     for(let stage of stages) {
-        for(let key of [ 'columnOrder', 'columnComponent', 'columnRelease', 'columnReleaseState' ]) {
-            headers.push(stage + ' ' + tuepLabel(key));
-        }
+
+        const gateKey = config.stageGate[stage];
+
+        headers.push((isBlank(gateKey)) ? stage : stage + ' · ' + gateKey);
+
     }
 
     lines.push(headers.map(tuepCsvCell).join(';'));
 
     for(let row of rows) {
 
-        let cells = [
-            row.group,
-            (row.position === null) ? '' : row.position,
-            row.articleNumber,
-            row.articleDescription,
-            row.changeType,
-            row.partClass,
-            row.suppliers.join(', '),
-            row.responsibles.join(', '),
-            (row.critical) ? tuepLabel('yes') : tuepLabel('no')
-        ];
+        let cells = [ row.articleNumber, row.articleDescription, row.group, row.lifecycle ];
 
-        for(let stage of stages) {
-
-            const record = row.stages[stage];
-
-            if(typeof record === 'undefined' || !record.required) {
-                cells.push('', '', '', '');
-                continue;
-            }
-
-            for(let kind of [ 'order', 'component', 'release' ]) {
-                cells.push(tuepFormatDate((record[kind].due !== null) ? record[kind].due : record[kind].done));
-            }
-
-            cells.push(record.releaseState);
-
-        }
+        for(let stage of stages) cells.push(tuepFormatDate(row.stages[stage].due));
 
         lines.push(cells.map(tuepCsvCell).join(';'));
 

@@ -5,6 +5,7 @@
     --tuep-border-vertical   : 16px;
     --tuep-border-horizontal : 24px;
     --tuep-width-side        : 520px;
+    --tuep-height-stages     : 200px;
 
 }
 
@@ -14,7 +15,6 @@
 #tuep-projects,
 #tuep-content,
 #tuep-stages,
-#tuep-details,
 #tuep-article {
     border-width : var(--tuep-border-vertical) var(--tuep-border-horizontal);
 }
@@ -25,9 +25,8 @@
 #tuep-side {
     width : var(--tuep-width-side);
 }
-#tuep-stages  { height : 72px; }
-#tuep-details { top : 72px; bottom : 50%; }
-#tuep-article { top : 50%; }
+#tuep-stages  { height : var(--tuep-height-stages); overflow : auto; }
+#tuep-article { top : var(--tuep-height-stages); }
 
 #tuep-projects { overflow : auto; }
 
@@ -156,19 +155,15 @@
 .tuep-row                      { cursor : pointer; }
 .tuep-row:hover td             { background : var(--color-hover-background); }
 .tuep-row-selected td          { background : var(--color-hover-background); }
-.tuep-row-critical td:first-child { border-left : 4px solid var(--color-status-red); }
 .tuep-link                     { color : var(--color-accent); cursor : pointer; text-decoration : underline; }
 
-/* Ampel: grün erledigt, rot überfällig, gelb in der Vorwarnfrist. Offene und neutrale Termine bleiben ohne Farbe. */
-#tuep-matrix td.tuep-term-green  { background : var(--color-status-green);  color : #ffffff; }
+/* Ampel nach der Lage des Solls: rot überschritten, gelb in der Vorwarnfrist. Spätere Soll-Termine und erreichte Gates bleiben ohne Farbe. */
 #tuep-matrix td.tuep-term-red    { background : var(--color-status-red);    color : #ffffff; }
 #tuep-matrix td.tuep-term-yellow { background : var(--color-status-yellow); color : #000000; }
 #tuep-matrix td.tuep-term-open,
 #tuep-matrix td.tuep-term-neutral { white-space : nowrap; }
-#tuep-matrix td.tuep-term-green,
 #tuep-matrix td.tuep-term-red,
 #tuep-matrix td.tuep-term-yellow  { white-space : nowrap; }
-#tuep-matrix td.tuep-conflict::after { content : '\00a0\25B2'; }
 .tuep-filter-search { max-width : 100%; min-width : 220px; }
 .tuep-filter-count  { margin-left : auto; opacity : 0.7; }
 
@@ -176,3 +171,8 @@
 /* DETAILANSICHT */
 /* ----------------------------------------------------------------------------- */
 .tuep-side-title { font-weight : bold; margin-bottom : 6px; overflow : hidden; text-overflow : ellipsis; white-space : nowrap; }
+.tuep-side-stages { border-collapse : collapse; width : 100%; }
+.tuep-side-stages td { padding : 4px 8px; }
+.tuep-side-stages td:last-child { text-align : right; white-space : nowrap; }
+#tuep-stages td.tuep-term-red    { background : var(--color-status-red);    color : #ffffff; }
+#tuep-stages td.tuep-term-yellow { background : var(--color-status-yellow); color : #000000; }
