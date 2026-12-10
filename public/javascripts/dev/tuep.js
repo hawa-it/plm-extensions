@@ -41,6 +41,7 @@ $(document).ready(function() {
 function tuepStart() {
 
     $('#tuep-back').html(tuepLabel('backToProjects')).click(function() { tuepShowProjects(); });
+    $('#tuep-export').html(tuepLabel('exportCsv')).click(function() { tuepExportCsv(); });
 
     if(!isBlank(urlParameters.dmsId)) tuepOpenProject(urlParameters.dmsId);
     else tuepShowProjects();
@@ -185,6 +186,8 @@ function tuepOpenProject(dmsId) {
 function tuepRenderProject() {
 
     tuepState = tuepGetInitialState();
+
+    $('#tuep-export').removeClass('hidden');
 
     tuepRenderHead();
     tuepBuildFilters();
@@ -1527,5 +1530,95 @@ function tuepGetDetailsParams(id, headerLabel) {
         picklistShortcuts : false,
         afterCompletion   : function(panelId) { $('#' + panelId + '-content').find('.section.collapsed').click(); }
     });
+
+}
+
+
+
+// ---------------------------------------------------------------------------------------------------------------------------
+//  EXPORT CSV: die gefilterte Matrix, Spalten wie angezeigt
+//    Trennzeichen ;  Datum TT.MM.JJJJ  UTF-8 mit BOM (Excel erkennt die Umlaute)
+// ---------------------------------------------------------------------------------------------------------------------------
+
+function tuepExportCsv() {
+
+    const csv  = tuepBuildCsv(tuepGetFilteredRows(), tuepGetEffectiveStages());
+    const blob = new Blob([ csv ], { type : 'text/csv;charset=utf-8' });
+    const name = tuepLabel('exportFile', { project : tuepProject.descriptor.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') });
+
+    const elemLink = $('<a></a>').appendTo('body')
+        .attr('href', URL.createObjectURL(blob))
+        .attr('download', name)
+        .addClass('hidden');
+
+    elemLink[0].click();
+
+    // Freigeben erst nach dem Start des Downloads, sonst brechen manche Browser ihn ab
+    setTimeout(function() { URL.revokeObjectURL(elemLink.attr('href')); elemLink.remove(); }, 1000);
+
+}
+
+function tuepBuildCsv(rows, stages) {
+
+    let lines   = [];
+    let headers = [ 'columnGroup', 'columnPosition', 'columnArticle', 'columnDescription', 'columnChangeType', 'columnPartClass', 'columnSupplier', 'columnResponsible', 'columnCritical' ].map(function(key) { return tuepLabel(key); });
+
+    for(let stage of stages) {
+        for(let key of [ 'columnOrder', 'columnComponent', 'columnRelease', 'columnReleaseState' ]) {
+            headers.push(stage + ' ' + tuepLabel(key));
+        }
+    }
+
+    lines.push(headers.map(tuepCsvCell).join(';'));
+
+    for(let row of rows) {
+
+        let cells = [
+            row.group,
+            (row.position === null) ? '' : row.position,
+            row.articleNumber,
+            row.articleDescription,
+            row.changeType,
+            row.partClass,
+            row.suppliers.join(', '),
+            row.responsibles.join(', '),
+            (row.critical) ? tuepLabel('yes') : tuepLabel('no')
+        ];
+
+        for(let stage of stages) {
+
+            const record = row.stages[stage];
+
+            if(typeof record === 'undefined' || !record.required) {
+                cells.push('', '', '', '');
+                continue;
+            }
+
+            for(let kind of [ 'order', 'component', 'release' ]) {
+                cells.push(tuepFormatDate((record[kind].due !== null) ? record[kind].due : record[kind].done));
+            }
+
+            cells.push(record.releaseState);
+
+        }
+
+        lines.push(cells.map(tuepCsvCell).join(';'));
+
+    }
+
+    return '﻿' + lines.join('\r\n') + '\r\n';
+
+}
+
+// Zelle für CSV: in Anführungszeichen, wenn nötig; Text mit Formelzeichen am Anfang wird entschärft (Excel)
+function tuepCsvCell(value) {
+
+    let text = String(value);
+
+    if(/^[=+\-@]/.test(text) && !/^[-+]?\d+([.,]\d+)?$/.test(text)) text = "'" + text;
+
+    if(/[;"\r\n]/.test(text)) text = '"' + text.replace(/"/g, '""') + '"';
+
+    return text;
 
 }
