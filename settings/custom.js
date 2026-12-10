@@ -632,9 +632,8 @@ exports.applications = {
     service        : {},
     tuep           : {
         workspaceIds : {
-            projects  : 86,   // NPI Projects (TTM-Projekte)
-            positions : null, // TODO: ID des Workspace «TÜP-Positionen» eintragen, sobald er im Tenant angelegt ist
-            articles  : 79    // Articles
+            projects : 86,   // NPI Projects (TTM-Projekte)
+            articles : 79    // Articles (tragen die Projektnummer, aus ihnen entstehen die Zeilen der Matrix)
         }
     },
     worklist       : {},

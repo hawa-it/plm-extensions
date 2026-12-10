@@ -2508,61 +2508,49 @@ exports.applications = {
         }
     },
 
-    tuep : { // Termin-Überwachungs-Plan (TÜP) für TTM-Projekte, Stufe 1 (nur lesend)
+    tuep : { // Termin-Überwachungs-Plan (TÜP) für TTM-Projekte, Stufe 1 (nur lesend), Daten aus den bestehenden Workspaces
 
-        // Workspaces. null bei projects und articles: common.workspaceIds.projects bzw. .items.
-        // positions (Workspace «TÜP-Positionen») hat keinen Standard und muss in settings/custom.js gesetzt werden.
-        workspaceIds : { projects : null, positions : null, articles : null },
+        // Workspaces. null: common.workspaceIds.projects (NPI Projects) bzw. common.workspaceIds.items (Articles).
+        workspaceIds : { projects : null, articles : null },
 
-        // Felder des Workspace «TÜP-Positionen» (Vorschläge, Abweichungen im Tenant hier eintragen)
-        fieldIds : {
-            project       : 'PROJECT',        // TTM-Projekt (Auswahl auf Projects)
-            article       : 'ARTICLE',        // Artikel (Auswahl auf Articles)
-            position      : 'POSITION',       // Positionsnummer
-            group         : 'GROUP',          // Gruppe (Zwischenüberschrift)
-            changeType    : 'CHANGE_TYPE',    // Neu, Anpassung, Bestehend, LQ
-            partClass     : 'PART_CLASS',     // A, B, C
-            stage         : 'SAMPLE_STAGE',   // Musterstufe
-            required      : 'REQUIRED',       // Stufe für diese Position nötig
-            quantity      : 'QUANTITY',       // Menge der Musterstufe
-            responsible   : 'RESPONSIBLE',    // PL, EK, PPS, EW, AV
-            supplier      : 'SUPPLIER',       // Lieferant
-            orderDue      : 'ORDER_DUE',      // Bestellung Soll
-            orderDone     : 'ORDER_DONE',     // Bestellung erledigt am
-            componentDue  : 'COMPONENT_DUE',  // Komponente da, Soll
-            componentDone : 'COMPONENT_DONE', // Komponente da, erledigt am
-            releaseDue    : 'RELEASE_DUE',    // Freigabe Soll
-            releaseDone   : 'RELEASE_DONE',   // Freigabe erteilt am
-            releaseStatus : 'RELEASE_STATUS', // Freigabestatus
-            erpOrderNo    : 'ERP_ORDER_NO',   // Belegnummer ERP
-            critical      : 'CRITICAL',       // auf kritischem Pfad
-            comment       : 'COMMENT'         // Bemerkungen
-        },
+        // Felder des Artikel-Workspace (Vorschläge, Abweichungen im Tenant hier eintragen).
+        //  project   : Feld mit der Projektnummer am Artikel (Pflicht, danach wird gefiltert)
+        //  group     : Feld für die Gruppierung der Matrix, z. B. Category Type (null = keine Gruppen)
+        //  lifecycle : Feld mit dem Status des Artikels
+        //  leadClass : Feld, nach dem die Vorlaufzeit unterschieden wird, z. B. Teileklasse (null = eine Vorlaufzeit je Stufe)
+        articleFieldIds : { project : 'PROJECT', group : 'CATEGORY_TYPE', lifecycle : 'WF_CURRENT_STATE', leadClass : null },
 
-        // Abfrage der Positionen eines Projekts (POST /plm/search auf den Workspace der Positionen).
-        // type / comparator: Feldtyp und Vergleich des Filters auf das Feld PROJECT (siehe routes/plm.js, getFilterComparator).
-        // value: 'descriptor' filtert mit dem Projektdeskriptor, 'dmsId' mit der Item-ID des Projekts.
-        projectFilter : { type : 0, comparator : 'is', value : 'descriptor' },
-        pageSize      : 100,   // Positionen je Abruf (Paging)
-        maxPages      : 50,    // Obergrenze der Abrufe je Projekt
+        // Abfrage der Artikel eines Projekts (POST /plm/search auf den Artikel-Workspace). Der Wert ist die Projektnummer.
+        // type / comparator: Feldtyp und Vergleich des Filters auf das Projektfeld (siehe routes/plm.js, getFilterComparator).
+        // value: was im Projektfeld des Artikels steht: 'number' (Projektnummer, z. B. P0036), 'descriptor' (ganzer Projektname) oder 'dmsId'.
+        projectFilter        : { type : 0, comparator : 'is', value : 'number' },
+        projectNumberPattern : '^\\S+',   // Projektnummer im Deskriptor des Projekts: erstes Wort, z. B. P0036 aus «P0036 – Test Sample»
+        articleSeparator     : ' - ',     // Trennzeichen im Artikeldeskriptor zwischen Artikel-Nr. und Bezeichnung
+        pageSize             : 100,       // Artikel je Abruf (Paging)
+        maxPages             : 50,        // Obergrenze der Abrufe je Projekt
 
         // Felder der Projektliste (Workspace Projects). phase : null = Spalte «Abschnitt» entfällt.
         projectFieldIds : { state : 'WF_CURRENT_STATE', phase : null },
 
-        // Trennzeichen im Artikeldeskriptor zwischen Artikel-Nr. und Bezeichnung
-        articleSeparator : ' - ',
-
-        // Musterstufen (Reihenfolge der Spalten) und das Gate, vor dem die Freigabe der Stufe liegen muss
-        stages    : [ 'Muster', 'Prototyp', 'Erstmuster (Vorserie)', 'Nullserie', 'Erstserie' ],
+        // Musterstufen (Reihenfolge der Spalten) und das Gate, vor dem die Stufe abgeschlossen sein muss
+        stages    : [ 'Prototyp', 'Erstmuster', 'Nullserie', 'Serie' ],
         stageGate : {
-            'Muster'                : 'G2',
-            'Prototyp'              : 'G4',
-            'Erstmuster (Vorserie)' : 'G5',
-            'Nullserie'             : 'G5',
-            'Erstserie'             : 'G6'
+            'Prototyp'   : 'G4',
+            'Erstmuster' : 'G5',
+            'Nullserie'  : 'G5',
+            'Serie'      : 'G6'
+        },
+
+        // Vorlaufzeit in Kalendertagen vor dem Gate. Soll-Termin einer Stufe = Gate-Datum (erwartet, sonst geplant) minus Vorlauf.
+        // Die Werte legt die Fachabteilung fest, 0 heisst: Soll = Gate-Datum.
+        // byClass : abweichende Vorlauf je Wert des Feldes leadClass, z. B. { 'A' : { 'Prototyp' : 30 } }
+        leadDays : {
+            default : { 'Prototyp' : 0, 'Erstmuster' : 0, 'Nullserie' : 0, 'Serie' : 0 },
+            byClass : {}
         },
 
         // TTM-Gates im Projekt. Felder die es im Tenant (noch) nicht gibt, bleiben null: das Gate erscheint als «nicht geplant».
+        // Ein Gate mit Ist-Datum gilt als erreicht, sein Soll wird dann nicht mehr bewertet (neutral). Ist-Daten je Artikel gibt es noch nicht.
         gates : [
             { key : 'G0', label : 'Projektstart & Kickoff PT'       , planned : null                        , expected : null                         , actual : null                       },
             { key : 'G1', label : 'Lastenheft Review/Freigabe'       , planned : 'PLANNED_COMPLETION_GATE_1', expected : 'EXPECTED_COMPLETION_GATE_1', actual : 'ACTUAL_COMPLETION_GATE_1' },
@@ -2574,7 +2562,6 @@ exports.applications = {
             { key : 'x' , label : 'Projektabschluss'                , planned : null                        , expected : null                         , actual : null                       }
         ],
 
-        releasedStates        : [ 'erteilt', 'bedingt erteilt' ], // Freigabestatus, die eine Freigabe als erledigt gelten lassen
         warningDays           : 10,                               // Vorwarnfrist in Kalendertagen (gelb)
         projectStatesExcluded : [ 'Completed', 'Cancelled' ],     // Workflow-Status, die nicht in der Projektliste erscheinen
 
@@ -2586,18 +2573,16 @@ exports.applications = {
             stateColumn       : 'Status',
             phaseColumn       : 'Abschnitt',
             backToProjects    : 'Projektliste',
-            loading           : 'Lade Positionen …',
+            loading           : 'Lade Artikel …',
             loadFailed        : 'Die Daten konnten nicht geladen werden. Details stehen in der Browser-Konsole.',
             errorTitle        : 'Konfigurationsfehler',
-            errorNoPositions  : 'Der Workspace «TÜP-Positionen» ist nicht eingetragen.',
-            errorNoPositionsInstruction : 'Die Workspace-ID der TÜP-Positionen muss in settings/custom.js unter applications.tuep.workspaceIds.positions gesetzt werden.',
-            kpiTotal          : 'Positionen',
-            kpiOverdue        : 'Überfällig',
-            kpiWarning        : 'Fällig in {days} Tagen',
-            kpiReleased       : 'Freigaben erteilt',
-            kpiConflicts      : 'Gate-Konflikte',
-            kpiReleasedDetail : '{done} von {total} nötigen Freigaben',
-            kpiNoData         : '–',
+            errorNoProjectField : 'Das Projektfeld der Artikel ist nicht eingetragen.',
+            errorNoProjectFieldInstruction : 'Die Feld-ID muss in den Settings unter applications.tuep.articleFieldIds.project gesetzt werden.',
+            kpiTotal          : 'Artikel',
+            kpiOverdue        : 'Soll überschritten',
+            kpiWarning        : 'Soll in {days} Tagen',
+            kpiGates          : 'Gates erreicht',
+            kpiGatesDetail    : '{done} von {total} Gates mit Termin',
             headStatus        : 'Status',
             headNextGate      : 'Nächstes Gate',
             headNoGate        : 'kein Gate mit Termin',
@@ -2610,59 +2595,36 @@ exports.applications = {
             gateNotPlanned    : 'nicht geplant',
             gateFilterTitle   : 'Klick filtert die Matrix auf die Musterstufen dieses Gates',
             stagesTitle       : 'Musterstufen',
-            columnGroup       : 'Gruppe',
-            columnCritical    : 'Kritisch',
-            columnPosition    : 'Pos.',
             columnArticle     : 'Artikel-Nr.',
             columnDescription : 'Bezeichnung',
-            columnChangeType  : 'Änderungsart',
-            columnPartClass   : 'Teileklasse',
-            columnSupplier    : 'Lieferant',
-            columnResponsible : 'Verantwortung',
-            columnOrder       : 'Bestellung',
-            columnComponent   : 'Komponente',
-            columnRelease     : 'Freigabe',
-            columnReleaseState: 'Status',
-            noGroup           : 'Ohne Gruppe',
-            noResults         : 'Keine Positionen für die gewählten Filter.',
+            columnGroup       : 'Kategorie',
+            columnLifecycle   : 'Status',
+            noGroup           : 'Ohne Kategorie',
+            noResults         : 'Keine Artikel für die gewählten Filter.',
             filterStage       : 'Musterstufe',
-            filterPartClass   : 'Teileklasse',
-            filterChangeType  : 'Änderungsart',
-            filterResponsible : 'Verantwortung',
-            filterSupplier    : 'Lieferant',
+            filterGroup       : 'Kategorie',
+            filterLifecycle   : 'Status',
             filterAll         : 'Alle',
-            filterOverdue     : 'nur überfällig',
-            filterConflicts   : 'nur Gate-Konflikte',
-            filterCritical    : 'nur kritisch',
+            filterOverdue     : 'nur Soll überschritten',
             filterSearch      : 'Artikel-Nr. oder Bezeichnung',
             filterReset       : 'Filter zurücksetzen',
             filterGate        : 'Gate-Filter: {gate}',
-            rowCount          : '{shown} von {total} Positionen',
+            rowCount          : '{shown} von {total} Artikeln',
             exportCsv         : 'Export CSV',
             exportFile        : 'TUEP_{project}.csv',
             tipDue            : 'Soll: {date}',
-            tipDone           : 'Erledigt am: {date}',
-            tipDelay          : 'Verspätung: {days} Tage',
-            tipOverdue        : '{days} Tage überfällig',
-            tipDueIn          : 'Fällig in {days} Tagen',
-            tipDueToday       : 'Heute fällig',
-            tipNotRequired    : 'Stufe nicht nötig',
-            tipNoDate         : 'Kein Termin',
-            tipReleaseState   : 'Freigabestatus: {state}',
-            tipConflict       : 'Gate-Konflikt: Freigabe-Soll {due} liegt nach {gate} ({gateDate})',
-            tipCritical       : 'Auf kritischem Pfad',
-            tipQuantity       : 'Menge: {quantity}',
-            tipOrderNo        : 'ERP-Beleg: {orderNo}',
-            detailsHint       : 'Zeile in der Matrix anklicken, um Position und Artikel anzuzeigen.',
-            detailsPosition   : 'TÜP-Position',
-            detailsArticle    : 'Artikel',
-            critical          : 'kritisch',
-            yes               : 'Ja',
-            no                : 'Nein'
+            tipLead           : '{gate} am {gateDate}, Vorlauf {days} Tage',
+            tipReached        : '{gate} erreicht am {date}',
+            tipOverdue        : 'Soll seit {days} Tagen überschritten',
+            tipDueIn          : 'Soll in {days} Tagen',
+            tipDueToday       : 'Soll heute',
+            tipNoDate         : 'Kein Gate-Termin, daher kein Soll',
+            detailsHint       : 'Zeile in der Matrix anklicken, um die Artikeldetails anzuzeigen.',
+            detailsArticle    : 'Artikel'
         },
 
         panels : {
-            insertDetails : { // Zeigt die Position (Musterstufe) und den Artikel der gewählten Matrixzeile. Die App erzwingt nur lesend (kein Bearbeiten, keine Workflow-Aktionen, kein Klonen, keine Lesezeichen) und klappt alle Abschnitte auf.
+            insertDetails : { // Zeigt die Artikeldetails der gewählten Matrixzeile. Die App erzwingt nur lesend (kein Bearbeiten, keine Workflow-Aktionen, kein Klonen, keine Lesezeichen) und klappt alle Abschnitte auf.
                 singleToolbar : 'controls',
                 toggles       : true
             }
