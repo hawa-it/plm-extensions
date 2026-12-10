@@ -187,6 +187,8 @@ function tuepRenderProject() {
     tuepState = tuepGetInitialState();
 
     tuepRenderHead();
+    tuepBuildFilters();
+    tuepRenderSide();
     tuepRefresh();
 
 }
@@ -237,9 +239,11 @@ function tuepGetEffectiveStages() {
 // Alles neu zeichnen, was von den Filtern abhängt
 function tuepRefresh() {
 
+    const rows = tuepGetFilteredRows();
+
     tuepRenderGates();
-    tuepRenderFilters();
-    tuepRenderMatrix();
+    tuepUpdateFilters(rows.length);
+    tuepRenderMatrix(rows);
 
 }
 
@@ -360,6 +364,8 @@ function tuepSetGateFilter(gateKey) {
 
     tuepState.gate = (tuepState.gate === gateKey) ? '' : gateKey;
 
+    if(tuepState.gate !== '') tuepState.stage = '';
+
     tuepRefresh();
 
 }
@@ -367,39 +373,174 @@ function tuepSetGateFilter(gateKey) {
 
 
 // ---------------------------------------------------------------------------------------------------------------------------
-//  FILTER (Musterstufen ein- und ausblenden; die übrigen Filter folgen)
+//  FILTER
+//    Die Bedienelemente werden einmal je Projekt aufgebaut (die Eingabe behält so ihren Fokus), danach nur noch der Zustand nachgeführt.
+//    Alle Filter wirken auf die geladenen Daten, es gibt keinen neuen Abruf.
 // ---------------------------------------------------------------------------------------------------------------------------
 
-function tuepRenderFilters() {
+function tuepBuildFilters() {
 
     const elemFilters = $('#tuep-filters').empty();
 
+    // Zeile 1: Musterstufen ein- und ausblenden
     const elemStages = $('<div></div>').appendTo(elemFilters).addClass('tuep-filter-row');
-    const effective  = tuepGetEffectiveStages();
-    const overridden = (tuepState.gate !== '' || tuepState.stage !== '');
 
     $('<span></span>').appendTo(elemStages).addClass('tuep-filter-label').text(tuepLabel('stagesTitle') + ':');
 
     for(let stage of config.stages) {
 
-        const elemChip = $('<span></span>').appendTo(elemStages)
+        $('<span></span>').appendTo(elemStages)
             .addClass('tuep-chip')
+            .addClass('tuep-stage-chip')
             .attr('data-stage', stage)
-            .text(stage);
+            .text(stage)
+            .click(function() { tuepToggleStage($(this).attr('data-stage')); });
 
-        if(effective.includes(stage)) elemChip.addClass('tuep-chip-selected');
+    }
 
-        if(overridden) {
-            elemChip.addClass('tuep-chip-disabled');
-        } else {
-            elemChip.click(function() { tuepToggleStage($(this).attr('data-stage')); });
-        }
+    // Zeile 2: Auswahlfilter, Schalter und Suche
+    const elemSelects = $('<div></div>').appendTo(elemFilters).addClass('tuep-filter-row');
 
+    tuepAddFilterSelect(elemSelects, 'stage'      , 'filterStage'      , config.stages);
+    tuepAddFilterSelect(elemSelects, 'partClass'  , 'filterPartClass'  , tuepGetFilterValues('partClass'));
+    tuepAddFilterSelect(elemSelects, 'changeType' , 'filterChangeType' , tuepGetFilterValues('changeType'));
+    tuepAddFilterSelect(elemSelects, 'responsible', 'filterResponsible', tuepGetFilterValues('responsible'));
+    tuepAddFilterSelect(elemSelects, 'supplier'   , 'filterSupplier'   , tuepGetFilterValues('supplier'));
+
+    // Zeile 3: Schalter, Suche, Zähler
+    const elemSwitches = $('<div></div>').appendTo(elemFilters).addClass('tuep-filter-row');
+
+    tuepAddFilterSwitch(elemSwitches, 'overdue'  , 'filterOverdue');
+    tuepAddFilterSwitch(elemSwitches, 'conflicts', 'filterConflicts');
+    tuepAddFilterSwitch(elemSwitches, 'critical' , 'filterCritical');
+
+    $('<input></input>').appendTo(elemSwitches)
+        .addClass('tuep-filter-search')
+        .attr('type', 'text')
+        .attr('id', 'tuep-filter-search')
+        .attr('placeholder', tuepLabel('filterSearch'))
+        .on('input', function() {
+            tuepState.search = $(this).val();
+            tuepRefresh();
+        });
+
+    $('<span></span>').appendTo(elemSwitches)
+        .addClass('tuep-chip')
+        .attr('id', 'tuep-filter-gate')
+        .click(function() { tuepSetGateFilter(tuepState.gate); });
+
+    $('<span></span>').appendTo(elemSwitches)
+        .addClass('tuep-chip')
+        .attr('id', 'tuep-filter-reset')
+        .text(tuepLabel('filterReset'))
+        .click(function() { tuepResetFilters(); });
+
+    $('<span></span>').appendTo(elemSwitches)
+        .addClass('tuep-filter-count')
+        .attr('id', 'tuep-filter-count');
+
+}
+
+// Auswahlwerte aus den geladenen Daten, sortiert
+function tuepGetFilterValues(property) {
+
+    let values = [];
+
+    for(let record of tuepRecords) {
+        if(!isBlank(record[property]) && !values.includes(record[property])) values.push(record[property]);
+    }
+
+    return values.sort(function(a, b) { return a.localeCompare(b, 'de', { numeric : true }); });
+
+}
+
+function tuepAddFilterSelect(elemParent, property, labelKey, values) {
+
+    const elemSelect = $('<select></select>').appendTo(elemParent)
+        .addClass('button')
+        .attr('data-filter', property)
+        .attr('title', tuepLabel(labelKey))
+        .change(function() {
+            tuepState[$(this).attr('data-filter')] = $(this).val();
+            if(property === 'stage' && $(this).val() !== '') tuepState.gate = '';
+            tuepRefresh();
+        });
+
+    $('<option></option>').appendTo(elemSelect).attr('value', '').text(tuepLabel(labelKey) + ': ' + tuepLabel('filterAll'));
+
+    for(let value of values) {
+        $('<option></option>').appendTo(elemSelect).attr('value', value).text(value);
     }
 
 }
 
+function tuepAddFilterSwitch(elemParent, property, labelKey) {
+
+    $('<span></span>').appendTo(elemParent)
+        .addClass('tuep-chip')
+        .attr('data-switch', property)
+        .text(tuepLabel(labelKey))
+        .click(function() {
+            const key = $(this).attr('data-switch');
+            tuepState[key] = !tuepState[key];
+            tuepRefresh();
+        });
+
+}
+
+// Zustand der Bedienelemente nachführen, ohne sie neu aufzubauen
+function tuepUpdateFilters(shownCount) {
+
+    const effective  = tuepGetEffectiveStages();
+    const overridden = (tuepState.gate !== '' || tuepState.stage !== '');
+
+    $('.tuep-stage-chip').each(function() {
+        const elemChip = $(this);
+        elemChip.toggleClass('tuep-chip-selected', effective.includes(elemChip.attr('data-stage')));
+        elemChip.toggleClass('tuep-chip-disabled', overridden);
+    });
+
+    $('.tuep-filter-row select').each(function() {
+        $(this).val(tuepState[$(this).attr('data-filter')]);
+    });
+
+    $('[data-switch]').each(function() {
+        $(this).toggleClass('tuep-chip-selected', tuepState[$(this).attr('data-switch')]);
+    });
+
+    $('#tuep-filter-gate')
+        .toggleClass('hidden', tuepState.gate === '')
+        .text(tuepLabel('filterGate', { gate : tuepState.gate }) + ' ×');
+
+    $('#tuep-filter-reset').toggleClass('hidden', !tuepHasActiveFilters());
+
+    $('#tuep-filter-count').text(tuepLabel('rowCount', { shown : shownCount, total : tuepRows.length }));
+
+}
+
+function tuepHasActiveFilters() {
+
+    return (tuepState.gate !== '' || tuepState.stage !== '' || tuepState.partClass !== '' || tuepState.changeType !== ''
+        || tuepState.responsible !== '' || tuepState.supplier !== '' || tuepState.overdue || tuepState.conflicts
+        || tuepState.critical || tuepState.search !== '');
+
+}
+
+// Alle Filter zurücksetzen. Die Auswahl der Musterstufen und die gewählte Zeile bleiben.
+function tuepResetFilters() {
+
+    for(let key of [ 'gate', 'stage', 'partClass', 'changeType', 'responsible', 'supplier', 'search' ]) tuepState[key] = '';
+    for(let key of [ 'overdue', 'conflicts', 'critical' ]) tuepState[key] = false;
+
+    $('#tuep-filter-search').val('');
+
+    tuepRefresh();
+
+}
+
 function tuepToggleStage(stage) {
+
+    if(tuepState.gate !== '' || tuepState.stage !== '') return;
 
     const visible = tuepState.stagesVisible;
 
@@ -416,16 +557,31 @@ function tuepToggleStage(stage) {
 //  MATRIX
 // ---------------------------------------------------------------------------------------------------------------------------
 
-// Zeilen für die Matrix. Mit Gate- oder Stufenfilter nur Zeilen, die in den gewählten Musterstufen etwas zu tun haben.
+// Zeilen für die Matrix. Alle Filter sind UND-verknüpft.
+//  Gate- oder Stufenfilter: nur Zeilen, die in diesen Musterstufen etwas zu tun haben; «überfällig» und «Gate-Konflikt»
+//  werden dann nur in diesen Stufen ausgewertet, sonst über alle Stufen (wie die Kennzahlen im Kopf).
+//  Teileklasse, Änderungsart, Verantwortung und Lieferant treffen, wenn ein Datensatz der Zeile den Wert hat.
 function tuepGetFilteredRows() {
 
     const stages     = tuepGetEffectiveStages();
     const overridden = (tuepState.gate !== '' || tuepState.stage !== '');
+    const evaluated  = (overridden) ? stages : config.stages;
+    const search     = tuepState.search.trim().toLowerCase();
 
     return tuepRows.filter(function(row) {
 
-        if(overridden) {
-            if(!tuepRowRecords(row, stages).some(function(record) { return record.required; })) return false;
+        if(overridden && !tuepRowRecords(row, stages).some(function(record) { return record.required; })) return false;
+
+        for(let property of [ 'partClass', 'changeType', 'responsible', 'supplier' ]) {
+            if(tuepState[property] !== '' && !row.list.some(function(record) { return record[property] === tuepState[property]; })) return false;
+        }
+
+        if(tuepState.overdue   && !tuepRowIsOverdue(row, evaluated))    return false;
+        if(tuepState.conflicts && !tuepRowHasConflict(row, evaluated))  return false;
+        if(tuepState.critical  && !row.critical)                        return false;
+
+        if(search !== '') {
+            if(!(row.articleNumber + ' ' + row.articleDescription).toLowerCase().includes(search)) return false;
         }
 
         return true;
@@ -466,11 +622,10 @@ function tuepGetTermTip(label, term, due, done) {
 
 }
 
-function tuepRenderMatrix() {
+function tuepRenderMatrix(rows) {
 
     const elemMatrix = $('#tuep-matrix').empty();
     const stages     = tuepGetEffectiveStages();
-    const rows       = tuepGetFilteredRows();
 
     if(rows.length === 0) {
         tuepShowMessage(elemMatrix, tuepLabel('noResults'));
@@ -534,7 +689,10 @@ function tuepRenderMatrixRow(elemBody, row, stages) {
 
     const elemRow = $('<tr></tr>').appendTo(elemBody)
         .addClass('tuep-row')
-        .attr('data-key', row.key);
+        .attr('data-key', row.key)
+        .click(function(event) {
+            tuepSelectRow($(this).attr('data-key'), $(event.target).closest('td').attr('data-stage'));
+        });
 
     if(row.critical)                         elemRow.addClass('tuep-row-critical');
     if(tuepState.selectedKey === row.key)    elemRow.addClass('tuep-row-selected');
@@ -1265,5 +1423,109 @@ function tuepGetKpis(rows) {
     if(kpis.releasedTotal > 0) kpis.releasedPercent = Math.round(100 * kpis.releasedDone / kpis.releasedTotal);
 
     return kpis;
+
+}
+
+
+
+// ---------------------------------------------------------------------------------------------------------------------------
+//  AUSWAHL UND DETAILANSICHT (nur lesend)
+// ---------------------------------------------------------------------------------------------------------------------------
+
+function tuepGetRow(key) {
+
+    for(let row of tuepRows) {
+        if(row.key === key) return row;
+    }
+
+    return null;
+
+}
+
+// Zeile wählen. Die Musterstufe ist die angeklickte, sonst die erste nötige der angezeigten Stufen, sonst die erste vorhandene.
+function tuepSelectRow(key, stage) {
+
+    const row = tuepGetRow(key);
+
+    if(row === null) return;
+
+    let selected = (!isBlank(stage) && typeof row.stages[stage] !== 'undefined') ? stage : '';
+
+    if(selected === '') {
+
+        const shown = tuepRowRecords(row, tuepGetEffectiveStages()).filter(function(record) { return record.required; });
+
+        selected = (shown.length > 0) ? shown[0].stage : row.list[0].stage;
+
+    }
+
+    tuepState.selectedKey   = key;
+    tuepState.selectedStage = selected;
+
+    $('#tuep-matrix tr.tuep-row').removeClass('tuep-row-selected').filter(function() {
+        return $(this).attr('data-key') === key;
+    }).addClass('tuep-row-selected');
+
+    tuepRenderSide();
+
+}
+
+// Rechte Seite: Musterstufen der gewählten Zeile, darunter die Details der Position und des Artikels
+function tuepRenderSide() {
+
+    const elemStages  = $('#tuep-stages').empty();
+    const elemDetails = $('#tuep-details').empty();
+    const elemArticle = $('#tuep-article').empty();
+
+    const row = tuepGetRow(tuepState.selectedKey);
+
+    if(row === null) {
+        tuepShowMessage(elemStages, tuepLabel('detailsHint'));
+        return;
+    }
+
+    $('<div></div>').appendTo(elemStages).addClass('tuep-side-title').text(row.articleNumber + ' – ' + row.articleDescription);
+
+    const elemChips = $('<div></div>').appendTo(elemStages).addClass('tuep-filter-row');
+
+    for(let record of row.list) {
+
+        const elemChip = $('<span></span>').appendTo(elemChips)
+            .addClass('tuep-chip')
+            .attr('data-stage', record.stage)
+            .text(record.stage)
+            .click(function() {
+                tuepState.selectedStage = $(this).attr('data-stage');
+                tuepRenderSide();
+            });
+
+        if(record.stage === tuepState.selectedStage) elemChip.addClass('tuep-chip-selected');
+
+    }
+
+    const record = row.stages[tuepState.selectedStage];
+
+    insertDetails(record.link, tuepGetDetailsParams('tuep-details', tuepLabel('detailsPosition')));
+
+    if(row.articleDmsId !== '') {
+        insertDetails('/api/v3/workspaces/' + tuepWorkspaces.articles + '/items/' + row.articleDmsId, tuepGetDetailsParams('tuep-article', tuepLabel('detailsArticle')));
+    }
+
+}
+
+// Einstellungen aus den Settings, dazu die festen Optionen: Stufe 1 schreibt nichts nach Fusion
+// (kein Bearbeiten, keine Workflow-Aktionen, kein Klonen, keine Lesezeichen), alle Abschnitte ausgeklappt.
+function tuepGetDetailsParams(id, headerLabel) {
+
+    return Object.assign({}, config.panels.insertDetails, {
+        id                : id,
+        headerLabel       : headerLabel,
+        editable          : false,
+        workflowActions   : false,
+        cloneable         : false,
+        bookmark          : false,
+        picklistShortcuts : false,
+        afterCompletion   : function(panelId) { $('#' + panelId + '-content').find('.section.collapsed').click(); }
+    });
 
 }

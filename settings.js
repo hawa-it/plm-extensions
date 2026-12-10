@@ -2610,6 +2610,8 @@ exports.applications = {
             gateNotPlanned    : 'nicht geplant',
             gateFilterTitle   : 'Klick filtert die Matrix auf die Musterstufen dieses Gates',
             stagesTitle       : 'Musterstufen',
+            columnGroup       : 'Gruppe',
+            columnCritical    : 'Kritisch',
             columnPosition    : 'Pos.',
             columnArticle     : 'Artikel-Nr.',
             columnDescription : 'Bezeichnung',
@@ -2660,11 +2662,9 @@ exports.applications = {
         },
 
         panels : {
-            insertDetails : { // Zeigt die Position (Musterstufe) und den Artikel der gewählten Matrixzeile, nur lesend
-                editable        : false,
-                singleToolbar   : 'controls',
-                toggles         : true,
-                workflowActions : false
+            insertDetails : { // Zeigt die Position (Musterstufe) und den Artikel der gewählten Matrixzeile. Die App erzwingt nur lesend (kein Bearbeiten, keine Workflow-Aktionen, kein Klonen, keine Lesezeichen) und klappt alle Abschnitte auf.
+                singleToolbar : 'controls',
+                toggles       : true
             }
         },
 
